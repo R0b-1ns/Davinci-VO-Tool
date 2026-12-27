@@ -1,54 +1,73 @@
 # VO
 
-App Mac pour enregistrer une voix off sur un montage DaVinci Resolve, bloc par bloc, en voyant la vidéo. Le son peut être nettoyé par Cleanvoice, puis il est posé sur une nouvelle piste.
+A Mac app for recording a voice-over on a DaVinci Resolve edit, block by block, while watching the video. The audio can be cleaned up by [Cleanvoice](https://cleanvoice.ai), then it is placed on a new track of your timeline.
 
-Il faut macOS 15 ou plus récent, DaVinci Resolve Studio 21.1 et, pour installer, Xcode.
+The app's interface is in French. The French labels are quoted below with their meaning.
 
-## Installer
+## Requirements
+
+- macOS 15 or later
+- DaVinci Resolve Studio 21.1
+- To build: Xcode and a code signing certificate (a free one, created in Xcode with your Apple account, is enough)
+- Optional: a Cleanvoice API key
+
+## Install
 
 ```bash
 packaging/build.sh && packaging/install.sh
 ```
 
-Dans Resolve : `Workspace > Scripts > VO`. Si l'entrée n'apparaît pas, redémarre Resolve. L'app s'ouvre aussi depuis `~/Applications`.
+In Resolve: `Workspace > Scripts > VO`. If the entry is missing, restart Resolve. You can also open the app from `~/Applications`.
 
-## Utiliser
+## Use
 
-1. Dans Resolve, ouvre la timeline. Pose In et Out pour ne prendre qu'un passage.
-2. Lance VO. L'aperçu s'exporte pendant que tu colles ton texte ou importes un `.txt`. **Une ligne vide sépare deux blocs.** Le texte ne se modifie plus après « Continuer ».
-3. Choisis ton micro et vérifie que la barre bouge.
-4. **REC**, puis parle après le décompte.
+1. In Resolve, open your timeline. Set In and Out points to work on just one section.
+2. Launch VO. The preview is exported while you paste your script or import a `.txt` file. **An empty line separates two blocks.** The script can no longer be edited after "Continuer" (Continue).
+3. Choose your microphone and check that the level bar moves.
+4. Press **REC**, then speak after the countdown.
+5. Click **Terminer…** (Finish), then either "Nettoyer et poser la VO" (clean with Cleanvoice and place; the billed minutes are shown first) or "Poser le son brut" (place the raw audio, free).
 
-| Touche | Effet |
+While recording:
+
+| Key | Action |
 |---|---|
-| Espace | Bloc suivant |
-| R | Reprendre ce bloc |
-| Échap | Arrêter |
+| Space | Next block |
+| R | Redo this block |
+| Esc | Stop |
 
-Pour refaire un ancien bloc, choisis-le à droite puis REC. Le bouton « Blocs » masque la liste.
+To redo an earlier block, select it in the list on the right, then press REC. The "Blocs" button hides the list.
 
-« Retour micro » te fait entendre ta voix dans ton casque (filaire de préférence : le Bluetooth ajoute du retard). L'enregistrement ne change pas. Il est coupé à chaque lancement, si la sortie son change, et refusé sur les haut-parleurs du Mac. « Son vidéo » demande aussi un casque, sinon le micro reprend le son.
+The script sits beside a vertical video and below a horizontal one.
 
-5. **Terminer…**, puis « Nettoyer et poser la VO » (Cleanvoice, minutes facturées affichées avant) ou « Poser le son brut » (gratuit).
+### Headphones
 
-La VO arrive sur une nouvelle piste « VO ». Tes pistes ne sont pas modifiées. Si tu poses une deuxième fois, l'ancienne piste VO est coupée, pas supprimée. Un bloc plus long que sa place va sur une piste « VO 2 ».
+- "Retour micro" (mic monitoring) lets you hear yourself. Wired headphones are best, because Bluetooth adds a delay. It does not affect the recording. It is off at every launch, turns off when the audio output changes, and is refused on the Mac's built-in speakers to avoid feedback.
+- "Son vidéo" (video sound) also needs headphones, otherwise the microphone picks up the video.
 
-Quitter l'app pendant l'export l'arrête et remet tes réglages d'export.
+### On the timeline
+
+The voice-over goes on a new track named "VO". Your own tracks are not modified. If you place it a second time, the previous VO track is muted, not deleted. A block that is longer than its slot goes on a "VO 2" track.
+
+Quitting the app during the export stops it and restores your export settings.
 
 ## Cleanvoice
 
-Colle ta clé API dans l'écran de fin. Elle reste dans le trousseau du Mac. Ta voix est envoyée à Cleanvoice seulement avec « Nettoyer et poser ». Un son déjà envoyé n'est pas facturé une deuxième fois.
+Paste your API key on the final screen. It is stored in the macOS Keychain. Your voice is sent to Cleanvoice only when you choose "Nettoyer et poser la VO". Audio that has already been sent is not billed twice.
 
-## Fichiers
+## Files
 
-`~/Movies/VO/<projet>/<date>/` : toutes les prises (`prise-001.wav`…), l'aperçu, le son assemblé et le son nettoyé. L'app n'efface jamais une prise. Resolve lit la VO depuis ce dossier : ne le supprime pas tant que le montage l'utilise.
+`~/Movies/VO/<project>/<date>/` holds every take (`prise-001.wav`…), the preview, the assembled audio and the cleaned audio. The app never deletes a take. Resolve reads the voice-over from this folder, so keep it as long as your edit uses it.
 
-## Désinstaller
+## Uninstall
 
-Supprime `~/Applications/VO.app` et `~/Library/Application Support/Blackmagic Design/DaVinci Resolve/Fusion/Scripts/Utility/VO.lua`. La clé se retire avec « Changer de clé ».
+First remove your API key with "Changer de clé" (Change key) in the app. Then delete `~/Applications/VO.app` and `~/Library/Application Support/Blackmagic Design/DaVinci Resolve/Fusion/Scripts/Utility/VO.lua`.
 
-## Tester
+## Tests
 
 ```bash
 swift test && python3 -m unittest discover bridge
 ```
+
+## License
+
+[MIT](LICENSE)
