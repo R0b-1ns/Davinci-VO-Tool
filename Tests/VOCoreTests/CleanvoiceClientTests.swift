@@ -119,4 +119,19 @@ final class StubProtocol: URLProtocol {
         }
         #expect(!FileManager.default.fileExists(atPath: target.path))
     }
+
+    @Test func keyIsCheckedBeforeBeingSaved() {
+        #expect(CleanvoiceClient.cleanKey("  abc-DEF_123\n") == "abc-DEF_123")
+        for bad in ["", " \n", "••••••••", "abc\ndef", "abc def", "clé", "abc\u{200B}def"] {
+            #expect(CleanvoiceClient.cleanKey(bad) == nil, "\(bad.debugDescription)")
+        }
+    }
+
+    /// Clé absente ou illisible : Cleanvoice répond 403, pas 401.
+    @Test func missingKeyIsReportedAsAKeyProblem() async throws {
+        let c = client([(403, #"{"detail":"Not authenticated"}"#)])
+        await #expect(throws: CleanvoiceError.invalidKey) { try await c.waitForResult(editID: "x", firstDelay: .zero) }
+        let other = client([(403, "expired")])
+        await #expect(throws: CleanvoiceError.http(403, "expired")) { try await other.waitForResult(editID: "x", firstDelay: .zero) }
+    }
 }

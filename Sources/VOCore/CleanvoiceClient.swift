@@ -6,7 +6,7 @@ public enum CleanvoiceError: LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .invalidKey: "Cleanvoice refuse la clé. Vérifie-la."
+        case .invalidKey: "Cleanvoice refuse la clé. Clique sur « Changer de clé », puis recolle-la."
         case .rateLimited: "Trop de demandes à Cleanvoice. Attends une minute, puis réessaie."
         case .failed: "Cleanvoice n'a pas réussi à traiter le son."
         case .offline: "Cleanvoice est injoignable. Vérifie ta connexion."
@@ -25,6 +25,14 @@ public final class CleanvoiceClient: Sendable {
     public init(apiKey: String, session: URLSession = .shared) {
         self.apiKey = apiKey
         self.session = session
+    }
+
+    /// La clé telle qu'elle sera envoyée, ou nil si ce n'en est pas une : « •••• » copié, plusieurs lignes…
+    /// Un en-tête HTTP qui en contient disparaît sans erreur.
+    public static func cleanKey(_ text: String) -> String? {
+        let key = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty, key.unicodeScalars.allSatisfy({ (0x21...0x7E).contains($0.value) }) else { return nil }
+        return key
     }
 
     private struct Upload: Decodable { let signedUrl: String }
@@ -120,6 +128,7 @@ public final class CleanvoiceClient: Sendable {
         switch code {
         case 200..<300: return data
         case 401: throw CleanvoiceError.invalidKey
+        case 403 where String(decoding: data, as: UTF8.self).contains("Not authenticated"): throw CleanvoiceError.invalidKey
         case 429: throw CleanvoiceError.rateLimited
         default: throw CleanvoiceError.http(code, String(decoding: data, as: UTF8.self))
         }

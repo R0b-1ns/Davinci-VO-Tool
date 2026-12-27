@@ -75,10 +75,13 @@ struct FinishView: View {
     }
 
     private func saveKey() {
-        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        store { try Keychain.save(trimmed); hasKey = true }
-        key = ""
+        defer { key = "" }
+        guard let clean = CleanvoiceClient.cleanKey(key) else {
+            model.message = "Ce n'est pas une clé entière. Copie-la avec le bouton de copie de Cleanvoice, pas les points « •••• »."
+            return
+        }
+        model.message = nil
+        store { try Keychain.save(clean); hasKey = true }
     }
 
     private func store(_ action: () throws -> Void) {
