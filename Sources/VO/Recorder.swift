@@ -13,60 +13,96 @@ enum RecorderError: LocalizedError {
     }
 }
 
+/// Capture directe d'un seul micro par CoreAudio.
+/// Pas d'AVAudioEngine : il ouvre d'abord le micro par défaut (les AirPods passent alors en qualité
+/// d'appel) et se coupe quand on change d'appareil.
 final class Recorder: ObservableObject {
     @Published private(set) var level: Float = 0
-    /// Appelé sur le fil audio.
+    /// Appelé sur une file dédiée à l'audio.
     var onBuffer: ((AVAudioPCMBuffer, AVAudioTime) -> Void)?
+    /// Appelé sur le fil principal.
     var onDisconnect: (() -> Void)?
 
-    private var engine: AVAudioEngine?
-    private var observer: NSObjectProtocol?
+    private let queue = DispatchQueue(label: "local.vo.recorder", qos: .userInteractive)
+    private var device: AudioDeviceID?
+    private var procID: AudioDeviceIOProcID?
+    private var aliveListener: AudioObjectPropertyListenerBlock?
+    private var aliveAddress = AudioObjectPropertyAddress(
+        mSelector: kAudioDevicePropertyDeviceIsAlive,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain)
+
+    deinit { stop() }
 
     /// Ouvre exactement ce micro, ou échoue : jamais de repli sur un autre.
     func start(inputUID: String) throws {
         stop()
-        guard let device = CoreAudioDevice.withUID(inputUID) else { throw RecorderError.inputMissing }
-        let engine = AVAudioEngine()
-        let input = engine.inputNode
-        guard let unit = input.audioUnit else { throw RecorderError.cannotOpen(-1) }
-        var id = device.id
-        let status = AudioUnitSetProperty(
-            unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
-            &id, UInt32(MemoryLayout<AudioDeviceID>.size))
-        guard status == noErr else { throw RecorderError.cannotOpen(status) }
+        guard let device = CoreAudioDevice.withUID(inputUID)?.id else { throw RecorderError.inputMissing }
 
-        let format = input.inputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { throw RecorderError.cannotOpen(-2) }
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, time in
-            self?.handle(buffer, time)
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyStreamFormat,
+            mScope: kAudioObjectPropertyScopeInput,
+            mElement: kAudioObjectPropertyElementMain)
+        var description = AudioStreamBasicDescription()
+        var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+        try check(AudioObjectGetPropertyData(device, &address, 0, nil, &size, &description))
+        guard let format = AVAudioFormat(streamDescription: &description),
+              format.commonFormat == .pcmFormatFloat32 else { throw RecorderError.cannotOpen(-1) }
+
+        var procID: AudioDeviceIOProcID?
+        try check(AudioDeviceCreateIOProcIDWithBlock(&procID, device, queue) { [weak self] _, input, inputTime, _, _ in
+            self?.handle(input, inputTime, format)
+        })
+        self.device = device
+        self.procID = procID
+        let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            guard let self, self.device != nil else { return }
+            self.stop()
+            self.onDisconnect?()
         }
-        engine.prepare()
-        try engine.start()
-        self.engine = engine
-        observer = NotificationCenter.default.addObserver(
-            forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
-        ) { [weak self] _ in
-            self?.stop()
-            self?.onDisconnect?()
+        aliveListener = listener
+        AudioObjectAddPropertyListenerBlock(device, &aliveAddress, .main, listener)
+        do {
+            try check(AudioDeviceStart(device, procID))
+        } catch {
+            stop()
+            throw error
         }
     }
 
     func stop() {
-        if let observer { NotificationCenter.default.removeObserver(observer) }
-        observer = nil
-        engine?.inputNode.removeTap(onBus: 0)
-        engine?.stop()
-        engine = nil
+        guard let device else { return }
+        if let procID {
+            AudioDeviceStop(device, procID)
+            AudioDeviceDestroyIOProcID(device, procID)
+        }
+        if let aliveListener {
+            AudioObjectRemovePropertyListenerBlock(device, &aliveAddress, .main, aliveListener)
+        }
+        self.device = nil
+        procID = nil
+        aliveListener = nil
         level = 0
     }
 
-    private func handle(_ buffer: AVAudioPCMBuffer, _ time: AVAudioTime) {
-        onBuffer?(buffer, time)
-        guard let data = buffer.floatChannelData else { return }
+    private func check(_ status: OSStatus) throws {
+        guard status == noErr else { throw RecorderError.cannotOpen(status) }
+    }
+
+    private func handle(_ input: UnsafePointer<AudioBufferList>, _ time: UnsafePointer<AudioTimeStamp>, _ format: AVAudioFormat) {
+        let bytes = input.pointee.mBuffers.mDataByteSize
+        let frames = bytes / format.streamDescription.pointee.mBytesPerFrame
+        guard frames > 0, let source = input.pointee.mBuffers.mData,
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return }
+        buffer.frameLength = frames
+        guard let target = buffer.mutableAudioBufferList.pointee.mBuffers.mData else { return }
+        memcpy(target, source, Int(bytes))
+
+        onBuffer?(buffer, AVAudioTime(audioTimeStamp: time, sampleRate: format.sampleRate))
+
+        let samples = target.assumingMemoryBound(to: Float.self)
         var peak: Float = 0
-        for channel in 0..<Int(buffer.format.channelCount) {
-            for frame in 0..<Int(buffer.frameLength) { peak = max(peak, abs(data[channel][frame])) }
-        }
-        DispatchQueue.main.async { self.level = min(peak, 1) }
+        for i in 0..<Int(bytes) / MemoryLayout<Float>.size { peak = max(peak, abs(samples[i])) }
+        DispatchQueue.main.async { self.level = self.device == nil ? 0 : min(peak, 1) }
     }
 }
