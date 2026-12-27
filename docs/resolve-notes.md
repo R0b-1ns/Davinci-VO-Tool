@@ -15,4 +15,4 @@ Mesuré dans le projet `VO_TEST` (25 i/s, début à 01:00:00:00).
 - Pour un WAV, `startFrame` et `endFrame` comptent en images de la timeline. `endFrame` est exclu.
 - La pose marche aussi depuis la page Deliver.
 - `GetSourceStartFrame()` peut rendre une image de moins (112 pour 113) : c'est un arrondi, `GetSourceStartTime()` est juste.
-- Un WAV est compté à la cadence du **projet**, pas de la timeline (mesuré : timeline 29,97 dans un projet 25). Sa propriété FPS ne se change pas. `startFrame` est arrondi à l'image du WAV : l'app cale donc chaque bloc sur une image du projet dans le fichier assemblé.
+- Un WAV est compté à la cadence du **projet**, pas de la timeline (mesuré : timeline 29,97 dans un projet 25). Sa propriété FPS ne se change pas. `startFrame` est arrondi à l'image du WAV : l'app cale donc chaque bloc sur une image du projet dans le fichier assemblé. Vérifié : le son posé tombe à l'instant attendu (écart < 1 ms).
