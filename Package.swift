@@ -5,7 +5,9 @@ let package = Package(
     name: "VO",
     platforms: [.macOS(.v15)],
     targets: [
-        .executableTarget(name: "VO"),
+        .target(name: "VOCore"),
+        .executableTarget(name: "VO", dependencies: ["VOCore"]),
+        .testTarget(name: "VOCoreTests", dependencies: ["VOCore"]),
     ],
     swiftLanguageModes: [.v5]
 )

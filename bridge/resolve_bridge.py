@@ -1,0 +1,136 @@
+"""Lien entre VO et DaVinci Resolve.
+
+Usage : resolve_bridge.py <info|export>, paramètres JSON sur stdin.
+Répond une ligne JSON par message : {"progress": n}, {"ok": ...} ou {"error": code, "detail": ...}.
+"""
+import json
+import os
+import sys
+import time
+
+RESTORE_PRESET = "VO_TMP_RESTORE"
+PREVIEW_LONG_SIDE = 1280
+RUNNING = ("Ready", "Ready for background render", "Rendering")
+
+
+class BridgeError(Exception):
+    def __init__(self, code, detail=""):
+        super().__init__(f"{code}: {detail}")
+        self.code = code
+        self.detail = detail
+
+
+def current(resolve):
+    if resolve is None:
+        raise BridgeError("resolve_unavailable")
+    project = resolve.GetProjectManager().GetCurrentProject()
+    timeline = project.GetCurrentTimeline() if project else None
+    if timeline is None:
+        raise BridgeError("no_timeline")
+    return project, timeline
+
+
+def info(resolve):
+    project, timeline = current(resolve)
+    start, end = timeline.GetStartFrame(), timeline.GetEndFrame()
+    marks = timeline.GetMarkInOut() or {}
+    marks = marks.get("video") or marks.get("audio") or {}
+    return {
+        "projectName": project.GetName(),
+        "timelineName": timeline.GetName(),
+        "timelineID": timeline.GetUniqueId(),
+        "fps": str(timeline.GetSetting("timelineFrameRate")),
+        "startFrame": start,
+        "endFrame": end,
+        "rangeStart": start + marks["in"] if "in" in marks else start,
+        "rangeEnd": start + marks["out"] if "out" in marks else end,
+    }
+
+
+def preview_size(timeline):
+    width = int(timeline.GetSetting("timelineResolutionWidth"))
+    height = int(timeline.GetSetting("timelineResolutionHeight"))
+    scale = min(1, PREVIEW_LONG_SIDE / max(width, height))
+    return tuple(max(2, round(side * scale / 2) * 2) for side in (width, height))
+
+
+def export(resolve, target_dir, emit, poll=0.5):
+    project, timeline = current(resolve)
+    details = info(resolve)
+    page = resolve.GetCurrentPage()
+    codec = project.GetCurrentRenderFormatAndCodec()
+    mode = project.GetCurrentRenderMode()
+    if not project.SaveAsNewRenderPreset(RESTORE_PRESET):
+        raise BridgeError("render_failed", "Impossible de sauvegarder tes réglages d'export.")
+
+    job = None
+    try:
+        name = f"apercu-{time.strftime('%Y%m%d-%H%M%S')}"
+        width, height = preview_size(timeline)
+        settings = {
+            "SelectAllFrames": False,
+            "MarkIn": details["rangeStart"],
+            "MarkOut": details["rangeEnd"],
+            "TargetDir": target_dir,
+            "CustomName": name,
+            "ExportVideo": True,
+            "ExportAudio": True,
+            "FormatWidth": width,
+            "FormatHeight": height,
+            "AudioCodec": "aac",
+        }
+        ready = (
+            project.SetCurrentRenderMode(1)
+            and project.SetCurrentRenderFormatAndCodec("mp4", "H264")
+            and project.SetRenderSettings(settings)
+        )
+        if not ready:
+            raise BridgeError("render_failed", "Resolve a refusé les réglages de l'aperçu.")
+        job = project.AddRenderJob()
+        if not job or not project.StartRendering([job]):
+            raise BridgeError("render_failed", "Resolve n'a pas lancé l'export.")
+        while True:
+            status = project.GetRenderJobStatus(job)
+            emit(int(status.get("CompletionPercentage", 0)))
+            if status.get("JobStatus") not in RUNNING:
+                break
+            time.sleep(poll)
+        if status.get("JobStatus") != "Complete":
+            raise BridgeError("render_failed", status.get("Error") or status.get("JobStatus", ""))
+        return {"info": details, "previewPath": os.path.join(target_dir, name + ".mp4")}
+    finally:
+        if job:
+            project.DeleteRenderJob(job)
+        project.LoadRenderPreset(RESTORE_PRESET)
+        project.SetCurrentRenderFormatAndCodec(codec["format"], codec["codec"])
+        project.SetCurrentRenderMode(mode)
+        project.DeleteRenderPreset(RESTORE_PRESET)
+        resolve.OpenPage(page)
+
+
+def send(message):
+    print(json.dumps(message, ensure_ascii=False), flush=True)
+
+
+def main():
+    try:
+        params = json.loads(sys.stdin.read() or "{}")
+        import DaVinciResolveScript
+
+        resolve = DaVinciResolveScript.scriptapp("Resolve")
+        command = sys.argv[1]
+        if command == "info":
+            result = info(resolve)
+        elif command == "export":
+            result = export(resolve, params["targetDir"], lambda n: send({"progress": n}))
+        else:
+            raise BridgeError("unknown_command", command)
+        send({"ok": result})
+    except BridgeError as error:
+        send({"error": error.code, "detail": error.detail})
+    except Exception as error:
+        send({"error": "unexpected", "detail": f"{type(error).__name__}: {error}"})
+
+
+if __name__ == "__main__":
+    main()
