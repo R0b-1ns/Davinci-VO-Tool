@@ -97,3 +97,25 @@ struct CoreAudioDevice {
         return value?.takeRetainedValue() as String?
     }
 }
+
+extension CoreAudioDevice {
+    /// Retard entre le son et son horodatage : appareil + flux d'entrée.
+    var inputLatency: Double {
+        let input = kAudioObjectPropertyScopeInput
+        let rate: Double = value(kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, 48_000)
+        let device: UInt32 = value(kAudioDevicePropertyLatency, input, 0)
+        let stream: AudioStreamID = value(kAudioDevicePropertyStreams, input, 0)
+        let streamLatency: UInt32 = stream == 0 ? 0
+            : CoreAudioDevice(id: stream).value(kAudioStreamPropertyLatency, kAudioObjectPropertyScopeGlobal, 0)
+        return Double(device + streamLatency) / rate
+    }
+
+    /// Première valeur de la propriété, ou `fallback` si l'appareil ne la donne pas.
+    private func value<T: BitwiseCopyable>(_ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope, _ fallback: T) -> T {
+        var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+        var result = fallback
+        var size = UInt32(MemoryLayout<T>.size)
+        let status = AudioObjectGetPropertyData(id, &address, 0, nil, &size, &result)
+        return status == noErr ? result : fallback
+    }
+}
