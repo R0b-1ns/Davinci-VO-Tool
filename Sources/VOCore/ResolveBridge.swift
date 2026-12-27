@@ -13,6 +13,23 @@ public struct ExportResult: Codable, Equatable, Sendable {
     public let previewPath: String
 }
 
+public struct PlaceRequest: Codable, Sendable {
+    public let file: String
+    public let clips: [Clip]
+    public let expected: TimelineInfo
+    public let previous: Placed?
+    /// Accepte une durée ou une cadence changée, jamais une autre timeline.
+    public let force: Bool
+
+    public init(file: String, clips: [Clip], expected: TimelineInfo, previous: Placed?, force: Bool) {
+        self.file = file
+        self.clips = clips
+        self.expected = expected
+        self.previous = previous
+        self.force = force
+    }
+}
+
 public struct BridgeError: Error, Equatable {
     public let code: String
     public let detail: String
@@ -37,6 +54,10 @@ public final class ResolveBridge: Sendable {
 
     public func export(to dir: URL, progress: @escaping @Sendable (Int) -> Void) async throws -> ExportResult {
         try await run("export", input: ["targetDir": dir.path], progress: progress)
+    }
+
+    public func place(_ request: PlaceRequest) async throws -> Placed {
+        try await run("place", input: request)
     }
 
     private struct Message<Result: Decodable>: Decodable {

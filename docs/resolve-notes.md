@@ -9,3 +9,9 @@ Mesuré dans le projet `VO_TEST` (25 i/s, début à 01:00:00:00).
 - `ExportRenderPreset(nom, chemin)` crée un dossier `chemin` contenant `<nom>.xml`.
 - `GetSetting("timelineFrameRate")` rend « 25.0 », pas « 25 ».
 - Sur la page Deliver réglée sur « timeline entière », les points In/Out ne sont pas lisibles : l'aperçu couvre alors toute la timeline.
+
+## Pose (`AppendToTimeline`)
+
+- Pour un WAV, `startFrame` et `endFrame` comptent en images de la timeline. `endFrame` est exclu.
+- La pose marche aussi depuis la page Deliver.
+- `GetSourceStartFrame()` peut rendre une image de moins (112 pour 113) : c'est un arrondi, `GetSourceStartTime()` est juste.

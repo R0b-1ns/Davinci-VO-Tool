@@ -4,9 +4,12 @@ import Foundation
 public struct Placed: Codable, Equatable, Sendable {
     public let timelineID: String
     public let itemIDs: [String]
-    public init(timelineID: String, itemIDs: [String]) {
+    /// Fin du montage après la pose : une VO longue peut l'avoir allongé.
+    public let endFrame: Int
+    public init(timelineID: String, itemIDs: [String], endFrame: Int) {
         self.timelineID = timelineID
         self.itemIDs = itemIDs
+        self.endFrame = endFrame
     }
 }
 

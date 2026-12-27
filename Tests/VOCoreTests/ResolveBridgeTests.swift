@@ -27,6 +27,28 @@ import Testing
         #expect(result.info.rangeStart == 90240)
     }
 
+    @Test func placeSendsTheKeysPythonReads() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let script = dir.appendingPathComponent("fake.sh")
+        try """
+        cat > '\(dir.path)/stdin.json'
+        echo '{"ok": {"timelineID": "tl", "itemIDs": ["a"], "endFrame": 91550}}'
+        """.write(to: script, atomically: true, encoding: .utf8)
+        let clip = Clip(block: 0, sourceStart: 5, frames: 100, recordFrame: 90000, lane: 1)
+        let placed = try await ResolveBridge(python: URL(fileURLWithPath: "/bin/sh"), script: script).place(
+            PlaceRequest(file: "/x/vo.wav", clips: [clip], expected: sampleInfo(),
+                         previous: Placed(timelineID: "tl", itemIDs: ["z"], endFrame: 91500), force: true))
+        #expect(placed == Placed(timelineID: "tl", itemIDs: ["a"], endFrame: 91550))
+
+        let sent = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: dir.appendingPathComponent("stdin.json"))) as? NSDictionary)
+        #expect(sent["file"] as? String == "/x/vo.wav")
+        #expect(sent["force"] as? Bool == true)
+        #expect(sent["clips"] as? NSArray == [["block": 0, "sourceStart": 5, "frames": 100, "recordFrame": 90000, "lane": 1]])
+        #expect(sent["previous"] as? NSDictionary == ["timelineID": "tl", "itemIDs": ["z"], "endFrame": 91500])
+        #expect((sent["expected"] as? NSDictionary)?["timelineID"] as? String == "tl")
+    }
+
     @Test func errorLineBecomesBridgeError() async throws {
         let sut = try bridge([#"{"error": "no_timeline", "detail": "rien"}"#])
         await #expect(throws: BridgeError(code: "no_timeline", detail: "rien")) { try await sut.info() }

@@ -20,7 +20,7 @@ func sampleInfo(project: String = "Projet", fps: String = "25.0", rangeStart: In
         _ = s.session.beginRun(at: nil, file: "prise-001.wav")
         _ = s.session.advance(fileTime: 3, videoTime: 3)
         s.editID = "e1"; s.assembledTakes = s.session.takes.map(\.id)
-        s.placed = Placed(timelineID: "tl", itemIDs: ["i1"])
+        s.placed = Placed(timelineID: "tl", itemIDs: ["i1"], endFrame: 91500)
         let dir = try store.create(s, date: date)
         let (foundDir, found) = try #require(try store.latest())
         #expect(foundDir.standardizedFileURL == dir.standardizedFileURL)

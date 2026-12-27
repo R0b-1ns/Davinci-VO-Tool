@@ -206,5 +206,147 @@ class ExportTests(unittest.TestCase):
         self.assertFalse(project.settings["SelectAllFrames"])
 
 
+class FakeItem:
+    def __init__(self, uid, start, frames):
+        self.uid, self.start, self.frames = uid, start, frames
+
+    def GetUniqueId(self): return self.uid
+    def GetStart(self): return self.start
+    def GetDuration(self): return self.frames
+
+
+class FakeEdit(FakeTimeline):
+    """Timeline avec des pistes audio, et le Media Pool qui va avec."""
+
+    def __init__(self, shift=0, refuse=False):
+        super().__init__()
+        self.tracks = [{"name": "Audio 1", "sub": "stereo", "on": True, "items": [FakeItem("musique", 90000, 1500)]}]
+        self.shift, self.refuse, self.count, self.end = shift, refuse, 0, 91500
+
+    def GetEndFrame(self): return self.end
+    def GetTrackCount(self, kind): return len(self.tracks)
+
+    def AddTrack(self, kind, sub):
+        self.tracks.append({"name": "", "sub": sub, "on": True, "items": []})
+        return True
+
+    def DeleteTrack(self, kind, index):
+        del self.tracks[index - 1]
+        return True
+
+    def SetTrackName(self, kind, index, name):
+        self.tracks[index - 1]["name"] = name
+        return True
+
+    def SetTrackEnable(self, kind, index, on):
+        self.tracks[index - 1]["on"] = on
+        return True
+
+    def GetItemListInTrack(self, kind, index): return self.tracks[index - 1]["items"]
+
+    def ImportMedia(self, paths): return [paths[0]]
+
+    def AppendToTimeline(self, clips):
+        if self.refuse:
+            return []
+        added = []
+        for clip in clips:
+            assert clip["mediaType"] == 2
+            self.count += 1
+            item = FakeItem(f"vo-{self.count}", clip["recordFrame"] + self.shift, bridge.source_frames(clip))
+            self.tracks[clip["trackIndex"] - 1]["items"].append(item)
+            self.end = max(self.end, item.start + item.frames)
+            added.append(item)
+        return added
+
+
+CLIPS = [
+    {"block": 0, "sourceStart": 0, "frames": 100, "recordFrame": 90000, "lane": 0},
+    {"block": 1, "sourceStart": 113, "frames": 150, "recordFrame": 90100, "lane": 1},
+    {"block": 2, "sourceStart": 276, "frames": 50, "recordFrame": 90200, "lane": 0},
+]
+
+
+class PlaceTests(unittest.TestCase):
+    def setUp(self):
+        self.edit = FakeEdit()
+
+    def place(self, previous=None, force=False, clips=CLIPS, **changed):
+        project = FakeProject(self.edit)
+        project.GetMediaPool = lambda: self.edit
+        resolve = FakeResolve(project)
+        expected = {**bridge.info(resolve), **changed}
+        return bridge.place(resolve, {
+            "file": "/x/vo.wav", "clips": clips, "expected": expected, "previous": previous, "force": force})
+
+    def names(self): return [track["name"] for track in self.edit.tracks]
+
+    def test_creates_one_mono_track_per_lane(self):
+        placed = self.place()
+        self.assertEqual(self.names(), ["Audio 1", "VO", "VO 2"])
+        self.assertEqual([t["sub"] for t in self.edit.tracks[1:]], ["mono", "mono"])
+        self.assertEqual([i.start for i in self.edit.tracks[1]["items"]], [90000, 90200])
+        self.assertEqual([i.start for i in self.edit.tracks[2]["items"]], [90100])
+        self.assertEqual(placed, {"timelineID": "tl-1", "itemIDs": ["vo-1", "vo-2", "vo-3"], "endFrame": 91500})
+
+    def test_never_appends_to_existing_track(self):
+        self.edit.tracks[0]["name"] = "VO"
+        self.place()
+        self.assertEqual(len(self.edit.tracks[0]["items"]), 1)
+        self.assertEqual(len(self.edit.tracks), 3)
+
+    def test_wrong_timeline_refused_even_with_force(self):
+        with self.assertRaises(bridge.BridgeError) as caught:
+            self.place(force=True, timelineID="autre", timelineName="Bonne")
+        self.assertEqual((caught.exception.code, caught.exception.detail), ("wrong_timeline", "Bonne"))
+        self.assertEqual(len(self.edit.tracks), 1)
+
+    def test_changed_duration_or_fps_needs_force(self):
+        for changed in ({"endFrame": 91000}, {"startFrame": 0}, {"fps": "30.0"}):
+            with self.assertRaises(bridge.BridgeError) as caught:
+                self.place(**changed)
+            self.assertEqual(caught.exception.code, "timeline_changed")
+        self.assertEqual(len(self.edit.tracks), 1)
+        self.place(force=True, endFrame=91000)
+        self.assertEqual(len(self.edit.tracks), 3)
+
+    def test_own_overrun_is_not_a_change(self):
+        late = [{**CLIPS[0], "recordFrame": 91450}]
+        previous = self.place(clips=late)
+        self.assertEqual(previous["endFrame"], 91550)
+        self.place(previous=previous, endFrame=91500)
+
+    def test_disables_previous_vo_only_after_success(self):
+        previous = self.place()
+        self.edit.refuse = True
+        with self.assertRaises(bridge.BridgeError):
+            self.place(previous=previous)
+        self.assertEqual([t["on"] for t in self.edit.tracks], [True, True, True])
+        self.edit.refuse = False
+        self.place(previous=previous)
+        self.assertEqual([t["on"] for t in self.edit.tracks], [True, False, False, True, True])
+
+    def test_previous_track_found_by_item_ids(self):
+        previous = self.place()
+        self.edit.tracks[1]["name"] = "Ma voix"
+        self.edit.tracks.insert(0, self.edit.tracks.pop(1))
+        self.place(previous=previous)
+        self.assertEqual([t["on"] for t in self.edit.tracks], [False, True, False, True, True])
+
+    def test_previous_track_with_foreign_clips_left_alone(self):
+        previous = self.place()
+        self.edit.tracks[1]["items"].append(FakeItem("bruitage", 91000, 10))
+        self.place(previous=previous)
+        self.assertEqual([t["on"] for t in self.edit.tracks], [True, True, False, True, True])
+
+    def test_failure_removes_only_new_tracks(self):
+        for edit in (FakeEdit(shift=1), FakeEdit(refuse=True)):
+            self.edit = edit
+            with self.assertRaises(bridge.BridgeError) as caught:
+                self.place()
+            self.assertEqual(caught.exception.code, "place_failed")
+            self.assertEqual(self.names(), ["Audio 1"])
+
+
 if __name__ == "__main__":
     unittest.main()

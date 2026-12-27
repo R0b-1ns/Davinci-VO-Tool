@@ -1,6 +1,6 @@
 """Lien entre VO et DaVinci Resolve.
 
-Usage : resolve_bridge.py <info|export>, paramètres JSON sur stdin.
+Usage : resolve_bridge.py <info|export|place>, paramètres JSON sur stdin.
 Répond une ligne JSON par message : {"progress": n}, {"ok": ...} ou {"error": code, "detail": ...}.
 """
 import json
@@ -137,6 +137,72 @@ def export(resolve, target_dir, emit, poll=0.5):
         restore_marks(timeline, marks)
 
 
+def source_frames(clip):
+    """Durée demandée à AppendToTimeline : endFrame est exclu."""
+    return clip["endFrame"] - clip["startFrame"]
+
+
+def check_timeline(found, request):
+    expected, previous = request["expected"], request.get("previous") or {}
+    if found["timelineID"] != expected["timelineID"]:
+        raise BridgeError("wrong_timeline", expected["timelineName"])
+    # Une VO qui dépasse la fin allonge le montage : ce n'est pas un changement de l'utilisateur.
+    same = (
+        found["fps"] == expected["fps"]
+        and found["startFrame"] == expected["startFrame"]
+        and found["endFrame"] in (expected["endFrame"], previous.get("endFrame"))
+    )
+    if not same and not request.get("force"):
+        raise BridgeError("timeline_changed")
+
+
+def disable_tracks(timeline, item_ids, last):
+    """Coupe les pistes 1 à `last` qui ne contiennent que ces clips."""
+    for index in range(1, last + 1):
+        found = {item.GetUniqueId() for item in timeline.GetItemListInTrack("audio", index) or []}
+        if found and found <= set(item_ids):
+            timeline.SetTrackEnable("audio", index, False)
+
+
+def place(resolve, request):
+    project, timeline = current(resolve)
+    check_timeline(info(resolve), request)
+    pool = project.GetMediaPool()
+    media = pool.ImportMedia([request["file"]])
+    if not media:
+        raise BridgeError("place_failed", "Resolve n'a pas importé le fichier de la VO.")
+
+    clips = request["clips"]
+    existing = timeline.GetTrackCount("audio")
+    try:
+        for lane in range(max(clip["lane"] for clip in clips) + 1):
+            if not timeline.AddTrack("audio", "mono") or timeline.GetTrackCount("audio") != existing + lane + 1:
+                raise BridgeError("place_failed", "Resolve n'a pas créé la piste VO.")
+            timeline.SetTrackName("audio", existing + lane + 1, "VO" if lane == 0 else f"VO {lane + 1}")
+        items = pool.AppendToTimeline([{
+            "mediaPoolItem": media[0],
+            "startFrame": clip["sourceStart"],
+            "endFrame": clip["sourceStart"] + clip["frames"],
+            "mediaType": 2,
+            "trackIndex": existing + clip["lane"] + 1,
+            "recordFrame": clip["recordFrame"],
+        } for clip in clips]) or []
+        wanted = [(clip["recordFrame"], clip["frames"]) for clip in clips]
+        found = [(item.GetStart(), item.GetDuration()) for item in items if item]
+        if found != wanted:
+            raise BridgeError("place_failed", f"Positions obtenues : {found}. Attendues : {wanted}.")
+    except Exception:
+        for index in range(timeline.GetTrackCount("audio"), existing, -1):
+            timeline.DeleteTrack("audio", index)
+        raise
+    disable_tracks(timeline, (request.get("previous") or {}).get("itemIDs", []), existing)
+    return {
+        "timelineID": timeline.GetUniqueId(),
+        "itemIDs": [item.GetUniqueId() for item in items],
+        "endFrame": timeline.GetEndFrame(),
+    }
+
+
 def send(message):
     print(json.dumps(message, ensure_ascii=False), flush=True)
 
@@ -152,6 +218,8 @@ def main():
             result = info(resolve)
         elif command == "export":
             result = export(resolve, params["targetDir"], lambda n: send({"progress": n}))
+        elif command == "place":
+            result = place(resolve, params)
         else:
             raise BridgeError("unknown_command", command)
         send({"ok": result})
