@@ -42,6 +42,7 @@ def info(resolve):
         "timelineName": timeline.GetName(),
         "timelineID": timeline.GetUniqueId(),
         "fps": str(timeline.GetSetting("timelineFrameRate")),
+        "mediaFps": str(project.GetSetting("timelineFrameRate")),
         "startFrame": start,
         "endFrame": end,
         # Fin exclue, comme GetEndFrame ; le point Out de Resolve est inclus.
@@ -166,7 +167,8 @@ def disable_tracks(timeline, item_ids, last):
 
 def place(resolve, request):
     project, timeline = current(resolve)
-    check_timeline(info(resolve), request)
+    details = info(resolve)
+    check_timeline(details, request)
     pool = project.GetMediaPool()
     media = pool.ImportMedia([request["file"]])
     if not media:
@@ -182,14 +184,19 @@ def place(resolve, request):
         items = pool.AppendToTimeline([{
             "mediaPoolItem": media[0],
             "startFrame": clip["sourceStart"],
-            "endFrame": clip["sourceStart"] + clip["frames"],
+            "endFrame": clip["sourceStart"] + clip["sourceFrames"],
             "mediaType": 2,
             "trackIndex": existing + clip["lane"] + 1,
             "recordFrame": clip["recordFrame"],
         } for clip in clips]) or []
         wanted = [(clip["recordFrame"], clip["frames"]) for clip in clips]
         found = [(item.GetStart(), item.GetDuration()) for item in items if item]
-        if found != wanted:
+        # Cadences différentes : la durée posée ne peut pas toujours tomber juste.
+        slack = 0 if details["fps"] == details["mediaFps"] else 1
+        if len(found) != len(wanted) or any(
+            start != at or abs(length - frames) > slack
+            for (start, length), (at, frames) in zip(found, wanted)
+        ):
             raise BridgeError("place_failed", f"Positions obtenues : {found}. Attendues : {wanted}.")
     except Exception:
         for index in range(timeline.GetTrackCount("audio"), existing, -1):

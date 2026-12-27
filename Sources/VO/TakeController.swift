@@ -47,18 +47,40 @@ final class TakeController: ObservableObject {
 
     func startRun(file: URL, videoTime: Double) async throws {
         guard let format = recorder.format else { throw Failure.notListening }
-        let time = CMTime(seconds: videoTime, preferredTimescale: 90_000)
-        for _ in 0..<100 where player.currentItem?.status == .unknown { try await Task.sleep(for: .milliseconds(50)) }
-        guard player.currentItem?.status == .readyToPlay else { throw Failure.previewUnreadable }
-        player.pause()
-        await player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
-        await player.preroll(atRate: 1)
+        try await prepare(player, at: videoTime)
 
         let start = Self.now + 0.2
         let writer = try RunWriter(url: file, format: format, startHost: start)
         run = (writer, start, videoTime)
         recorder.onBuffer = { writer.append($0, host: $1) }
-        player.setRate(1, time: time, atHostTime: CMTime(seconds: start, preferredTimescale: 1_000_000_000))
+        player.setRate(1, time: Self.time(videoTime), atHostTime: CMTime(seconds: start, preferredTimescale: 1_000_000_000))
+    }
+
+    private let voice = AVPlayer()
+
+    /// Joue la prise sur la vidéo.
+    func replay(_ take: Take, from dir: URL) async throws {
+        voice.automaticallyWaitsToMinimizeStalling = false
+        voice.sourceClock = CMClockGetHostTimeClock()
+        voice.replaceCurrentItem(with: AVPlayerItem(url: dir.appendingPathComponent(take.file)))
+        defer { player.pause(); voice.pause() }
+        let videoStart = max(0, take.videoStart)
+        try await prepare(player, at: videoStart)
+        try await prepare(voice, at: take.fileStart)
+        let start = CMTime(seconds: Self.now + 0.2, preferredTimescale: 1_000_000_000)
+        player.setRate(1, time: Self.time(videoStart), atHostTime: start)
+        voice.setRate(1, time: Self.time(take.fileStart), atHostTime: start)
+        try await Task.sleep(for: .seconds(0.2 + take.duration))
+    }
+
+    private static func time(_ seconds: Double) -> CMTime { CMTime(seconds: seconds, preferredTimescale: 90_000) }
+
+    private func prepare(_ player: AVPlayer, at seconds: Double) async throws {
+        for _ in 0..<100 where player.currentItem?.status == .unknown { try await Task.sleep(for: .milliseconds(50)) }
+        guard player.currentItem?.status == .readyToPlay else { throw Failure.previewUnreadable }
+        player.pause()
+        await player.seek(to: Self.time(seconds), toleranceBefore: .zero, toleranceAfter: .zero)
+        await player.preroll(atRate: 1)
     }
 
     /// Attend que tout le son jusqu'à maintenant soit écrit, puis ferme le fichier.

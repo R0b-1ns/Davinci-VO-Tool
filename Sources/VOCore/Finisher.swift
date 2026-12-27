@@ -24,11 +24,10 @@ public struct Finisher: Sendable {
     public func assemble(_ saved: SavedSession) throws -> (SavedSession, Assembly) {
         let plan = try Assembler.plan(saved.session, info: saved.export.info)
         if saved.assembledTakes == plan.takeIDs, let file = saved.assemblyFile, exists(file) { return (saved, plan) }
-        guard let fps = FrameRate(resolve: saved.export.info.fps) else { throw AssemblyError.unknownFrameRate(saved.export.info.fps) }
 
         var number = 1
         while exists(Self.name(number)) { number += 1 }
-        try Assembler.write(plan, session: saved.session, runsDir: dir, fps: fps, to: url(Self.name(number)))
+        try Assembler.write(plan, session: saved.session, runsDir: dir, info: saved.export.info, to: url(Self.name(number)))
         var saved = saved
         saved.assemblyFile = Self.name(number)
         saved.assembledTakes = plan.takeIDs
@@ -39,10 +38,10 @@ public struct Finisher: Sendable {
 
     /// `save` est appelé après chaque étape à ne pas refaire.
     public func clean(
-        _ original: SavedSession, client: CleanvoiceClient, save: (SavedSession) throws -> Void
+        _ original: SavedSession, client: CleanvoiceClient, save: @MainActor (SavedSession) throws -> Void
     ) async throws -> SavedSession {
         var (saved, _) = try assemble(original)
-        try save(saved)
+        try await save(saved)
         if let file = saved.cleanedFile, exists(file) { return saved }
         guard let assembly = saved.assemblyFile, let fps = FrameRate(resolve: saved.export.info.fps) else { return saved }
 
@@ -50,21 +49,21 @@ public struct Finisher: Sendable {
         let editID: String
         if let known = saved.editID { editID = known } else { editID = try await client.submit(url(assembly)) }
         saved.editID = editID
-        try save(saved)
+        try await save(saved)
 
         let result: URL
         do {
             result = try await client.waitForResult(editID: editID, firstDelay: resuming ? .zero : firstDelay, interval: interval)
         } catch let error as CleanvoiceError where error.editIsLost {
             saved.editID = nil
-            try save(saved)
+            try await save(saved)
             throw error
         }
         let cleaned = assembly.replacingOccurrences(of: ".wav", with: "-nettoyee.wav")
         try await client.download(result, to: url(cleaned))
         guard try Assembler.durationMatches(url(assembly), url(cleaned), fps: fps) else { throw FinishError.durationChanged }
         saved.cleanedFile = cleaned
-        try save(saved)
+        try await save(saved)
         return saved
     }
 
@@ -78,7 +77,7 @@ public struct Finisher: Sendable {
         }
         result.export = export
         // L'assemblage est calé sur les images : une autre cadence demande de le refaire.
-        if old.fps != new.fps { result.assembledTakes = [] }
+        if old.fps != new.fps || old.mediaFps != new.mediaFps { result.assembledTakes = [] }
         return result
     }
 

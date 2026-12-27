@@ -53,26 +53,31 @@ import Testing
     }
 
     /// Prise en rampe : la valeur donne l'instant d'origine, donc la position exacte.
-    @Test func writtenAudioMatchesPlan() throws {
+    /// Resolve compte un WAV à la cadence du projet, qui n'est pas toujours celle de la timeline.
+    @Test(arguments: [("25.0", "25.0"), ("29.97", "25.0"), ("23.976", "24.0"), ("25.0", "29.97")])
+    func writtenAudioMatchesPlan(timeline: String, media: String) throws {
         let dir = try temporaryFile().deletingLastPathComponent()
         let run = try WAVWriter(url: dir.appendingPathComponent("1.wav"))
         try run.append((0..<48000 * 8).map { Float($0) / 48000 / 10 })
         try run.close()
-        let s = session(marks: [2.51, 7.99]), fps = FrameRate(resolve: "25")!
-        let plan = try Assembler.plan(s, info: sampleInfo())
+        let s = session(marks: [2.51, 7.99]), info = sampleInfo(fps: timeline, mediaFps: media)
+        let fps = FrameRate(resolve: timeline)!, mediaFps = FrameRate(resolve: media)!
+        let plan = try Assembler.plan(s, info: info)
         let out = dir.appendingPathComponent("vo.wav")
-        try Assembler.write(plan, session: s, runsDir: dir, fps: fps, to: out)
+        try Assembler.write(plan, session: s, runsDir: dir, info: info, to: out)
 
         let file = try AVAudioFile(forReading: out)
         #expect(abs(Double(file.length) / 48000 - plan.duration) < 0.001)
         let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length))!
         try file.read(into: buffer)
         for clip in plan.clips {
-            let at = Int(fps.seconds(at: clip.sourceStart + 10) * 48000)
-            let expected = fps.seconds(at: clip.recordFrame - 90240 + 10) / 10   // instant dans l'aperçu
+            let at = Int(((mediaFps.seconds(at: clip.sourceStart) + 0.4) * 48000).rounded())
+            let expected = (fps.seconds(at: clip.recordFrame - 90240) + 0.4) / 10   // instant dans l'aperçu
+            #expect(mediaFps.seconds(at: clip.sourceFrames) >= fps.seconds(at: clip.frames) - 1e-9)   // aucun mot coupé
+            #expect(mediaFps.seconds(at: clip.sourceFrames - 1) < fps.seconds(at: clip.frames))
             #expect(abs(Double(buffer.floatChannelData![0][at]) - expected) < 1e-4)
         }
-        let gap = Int(fps.seconds(at: plan.clips[1].sourceStart - 3) * 48000)
+        let gap = Int(mediaFps.seconds(at: plan.clips[1].sourceStart - 3) * 48000)
         #expect(buffer.floatChannelData![0][gap] == 0)
     }
 
@@ -80,7 +85,7 @@ import Testing
         let dir = try temporaryFile().deletingLastPathComponent()
         let run = try WAVWriter(url: dir.appendingPathComponent("1.wav")); try run.append([Float](repeating: 0.1, count: 96000)); try run.close()
         let s = session(marks: [2]), plan = try Assembler.plan(s, info: sampleInfo()), out = dir.appendingPathComponent("vo.wav")
-        for _ in 0..<2 { try Assembler.write(plan, session: s, runsDir: dir, fps: FrameRate(resolve: "25")!, to: out) }
+        for _ in 0..<2 { try Assembler.write(plan, session: s, runsDir: dir, info: sampleInfo(), to: out) }
         #expect(try AVAudioFile(forReading: out).length > 0)
     }
 

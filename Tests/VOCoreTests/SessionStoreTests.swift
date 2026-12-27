@@ -2,8 +2,8 @@ import Foundation
 import Testing
 @testable import VOCore
 
-func sampleInfo(project: String = "Projet", fps: String = "25.0", rangeStart: Int = 90240) -> TimelineInfo {
-    TimelineInfo(projectName: project, timelineName: "T", timelineID: "tl", fps: fps,
+func sampleInfo(project: String = "Projet", fps: String = "25.0", mediaFps: String? = nil, rangeStart: Int = 90240) -> TimelineInfo {
+    TimelineInfo(projectName: project, timelineName: "T", timelineID: "tl", fps: fps, mediaFps: mediaFps ?? fps,
                  startFrame: 90000, endFrame: 91500, rangeStart: rangeStart, rangeEnd: 91500)
 }
 

@@ -89,10 +89,10 @@ extension CleanvoiceClientTests {
         #expect(try Assembler.plan(saved.session, info: new.info).clips == before)
     }
 
-    @Test func reexportAtAnotherRateForgetsTheAssembly() throws {
+    @Test(arguments: [("50.0", "50.0"), ("25.0", "30.0")]) func reexportAtAnotherRateForgetsTheAssembly(fps: String, media: String) throws {
         let s = try setup()
         let (saved, _) = try s.finisher.assemble(s.saved)
-        let new = ExportResult(info: sampleInfo(fps: "50.0"), previewPath: "/y.mp4")
+        let new = ExportResult(info: sampleInfo(fps: fps, mediaFps: media), previewPath: "/y.mp4")
         #expect(s.finisher.reexported(saved, new).assembledTakes.isEmpty)
     }
 }

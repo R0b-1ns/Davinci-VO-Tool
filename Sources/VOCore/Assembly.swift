@@ -1,10 +1,11 @@
 import AVFoundation
 
-/// Un bloc à poser. Tout est compté en images de la timeline.
+/// Un bloc à poser.
 public struct Clip: Codable, Equatable, Sendable {
     public let block: Int
-    /// Début dans le fichier assemblé.
-    public let sourceStart: Int
+    /// Portion du fichier assemblé, en images à la cadence du projet. Arrondie vers le haut : aucun mot coupé.
+    public let sourceStart, sourceFrames: Int
+    /// Durée en images de la timeline.
     public let frames: Int
     /// Image absolue de la timeline.
     public let recordFrame: Int
@@ -34,12 +35,11 @@ public enum Assembler {
     private static let gap = 0.5
 
     public static func plan(_ session: Session, info: TimelineInfo) throws -> Assembly {
-        guard let fps = FrameRate(resolve: info.fps) else { throw AssemblyError.unknownFrameRate(info.fps) }
+        let fps = try rate(info.fps), mediaFps = try rate(info.mediaFps)
         let takes = session.blocks.indices.compactMap(session.selectedTake)
         guard !takes.isEmpty else { throw AssemblyError.nothingRecorded }
 
         let overflows = session.overflows()
-        let gapFrames = Int((gap * Double(fps.num) / Double(fps.den)).rounded(.up))
         var clips: [Clip] = [], laneEnds: [Int] = [Int.min], cursor = 0
         for take in takes {
             let start = fps.frame(at: take.videoStart), end = max(start + 1, fps.frame(at: take.videoEnd))
@@ -48,25 +48,26 @@ public enum Assembler {
                 lane = laneEnds.indices.dropFirst().first { laneEnds[$0] <= start } ?? laneEnds.count
             }
             if lane == laneEnds.count { laneEnds.append(end) } else { laneEnds[lane] = end }
-            clips.append(Clip(block: take.block, sourceStart: cursor, frames: end - start,
+            let sourceFrames = ceilFrame(fps.seconds(at: end - start), mediaFps)
+            clips.append(Clip(block: take.block, sourceStart: cursor, sourceFrames: sourceFrames, frames: end - start,
                               recordFrame: info.rangeStart + start, lane: lane))
-            cursor += end - start + gapFrames
+            cursor += sourceFrames + ceilFrame(gap, mediaFps)
         }
-        return Assembly(clips: clips, duration: fps.seconds(at: cursor), takeIDs: takes.map(\.id))
+        return Assembly(clips: clips, duration: mediaFps.seconds(at: cursor), takeIDs: takes.map(\.id))
     }
 
     /// Met les prises bout à bout. Chaque clip est calé à l'échantillon près sur son image de départ.
-    public static func write(_ assembly: Assembly, session: Session, runsDir: URL, fps: FrameRate, to url: URL) throws {
+    public static func write(_ assembly: Assembly, session: Session, runsDir: URL, info: TimelineInfo, to url: URL) throws {
+        let fps = try rate(info.fps), mediaFps = try rate(info.mediaFps)
         let takes = Dictionary(uniqueKeysWithValues: session.takes.map { ($0.id, $0) })
         let temporary = url.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).wav")
         defer { try? FileManager.default.removeItem(at: temporary) }
         let writer = try WAVWriter(url: temporary)
         for (clip, id) in zip(assembly.clips, assembly.takeIDs) {
             guard let take = takes[id] else { throw AssemblyError.nothingRecorded }
-            try pad(writer, to: samples(clip.sourceStart, fps))
+            try pad(writer, to: samples(clip.sourceStart, mediaFps))
             let frameOffset = fps.seconds(at: fps.frame(at: take.videoStart)) - take.videoStart
-            let count = samples(clip.sourceStart + clip.frames, fps) - samples(clip.sourceStart, fps)
-            try writer.append(read(runsDir.appendingPathComponent(take.file), from: take.fileStart + frameOffset, count: count))
+            try writer.append(read(runsDir.appendingPathComponent(take.file), from: take.fileStart + frameOffset, count: samples(clip.frames, fps)))
         }
         try pad(writer, to: Int((assembly.duration * Double(WAVWriter.sampleRate)).rounded()))
         try writer.close()
@@ -83,6 +84,15 @@ public enum Assembler {
     private static func duration(_ url: URL) throws -> Double {
         let file = try AVAudioFile(forReading: url)
         return Double(file.length) / file.fileFormat.sampleRate
+    }
+
+    private static func rate(_ text: String) throws -> FrameRate {
+        guard let rate = FrameRate(resolve: text) else { throw AssemblyError.unknownFrameRate(text) }
+        return rate
+    }
+
+    private static func ceilFrame(_ seconds: Double, _ rate: FrameRate) -> Int {
+        Int((seconds * Double(rate.num) / Double(rate.den) - 1e-6).rounded(.up))
     }
 
     private static func samples(_ frame: Int, _ fps: FrameRate) -> Int {

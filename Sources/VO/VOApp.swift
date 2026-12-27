@@ -1,49 +1,56 @@
-import AVFoundation
 import SwiftUI
 
 @main
 struct VOApp: App {
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+
     #if VO_PROBE
     init() { Probe.runIfRequested() }
     #endif
 
     var body: some Scene {
-        Window("VO", id: "main") { MicrophoneCheckView() }
+        Window("VO", id: "main") {
+            RootView(model: delegate.model, inputs: delegate.model.inputs)
+        }
+        .defaultSize(width: 1100, height: 780)
     }
 }
 
-struct MicrophoneCheckView: View {
-    @StateObject private var inputs = AudioInputs()
-    @StateObject private var recorder = Recorder()
-    @State private var message = ""
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let model = AppModel()
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    /// Quitter pendant une prise : on la ferme et on la sauve d'abord.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard model.phase != .idle else { return .terminateNow }
+        Task {
+            await model.stop()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+}
+
+private struct RootView: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var inputs: AudioInputs
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Picker("Micro", selection: $inputs.selectedUID) {
-                Text("Choisir…").tag(String?.none)
-                ForEach(inputs.all) { Text($0.name).tag(Optional($0.id)) }
+        VStack(alignment: .leading, spacing: 12) {
+            if let message = model.message {
+                Label(message, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red).textSelection(.enabled)
             }
-            ProgressView(value: Double(recorder.level))
-                .accessibilityLabel("Niveau du micro")
-            Text(message)
+            switch model.screen {
+            case .setup: SetupView(model: model)
+            case .record: RecordView(model: model)
+            case .finish: FinishView(model: model)
+            }
         }
-        .padding(24)
-        .frame(width: 460)
-        .task(id: inputs.selectedUID) { await listen() }
-    }
-
-    private func listen() async {
-        recorder.stop()
-        guard let uid = inputs.selectedUID else { message = "Choisis ton micro."; return }
-        guard await AVCaptureDevice.requestAccess(for: .audio) else {
-            message = "VO n'a pas accès au micro."
-            return
-        }
-        do {
-            try recorder.start(inputUID: uid)
-            message = "Parle : la barre doit bouger."
-        } catch {
-            message = error.localizedDescription
-        }
+        .padding(20)
+        .frame(minWidth: 900, minHeight: 680)
+        .task(id: "\(inputs.selectedUID ?? "") \(inputs.selectionMissing)") { await model.listen() }
     }
 }

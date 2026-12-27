@@ -4,7 +4,7 @@ import Testing
 
 @Suite struct ResolveBridgeTests {
     let infoJSON = """
-    {"projectName":"P","timelineName":"T","timelineID":"id","fps":"25.0","startFrame":90000,"endFrame":91500,"rangeStart":90240,"rangeEnd":90480}
+    {"projectName":"P","timelineName":"T","timelineID":"id","fps":"25.0","mediaFps":"25.0","startFrame":90000,"endFrame":91500,"rangeStart":90240,"rangeEnd":90480}
     """
 
     /// Un script shell à la place de Python : il ignore ses arguments et répond `lines`.
@@ -35,7 +35,7 @@ import Testing
         cat > '\(dir.path)/stdin.json'
         echo '{"ok": {"timelineID": "tl", "itemIDs": ["a"], "endFrame": 91550}}'
         """.write(to: script, atomically: true, encoding: .utf8)
-        let clip = Clip(block: 0, sourceStart: 5, frames: 100, recordFrame: 90000, lane: 1)
+        let clip = Clip(block: 0, sourceStart: 5, sourceFrames: 84, frames: 100, recordFrame: 90000, lane: 1)
         let placed = try await ResolveBridge(python: URL(fileURLWithPath: "/bin/sh"), script: script).place(
             PlaceRequest(file: "/x/vo.wav", clips: [clip], expected: sampleInfo(),
                          previous: Placed(timelineID: "tl", itemIDs: ["z"], endFrame: 91500), force: true))
@@ -44,7 +44,7 @@ import Testing
         let sent = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: dir.appendingPathComponent("stdin.json"))) as? NSDictionary)
         #expect(sent["file"] as? String == "/x/vo.wav")
         #expect(sent["force"] as? Bool == true)
-        #expect(sent["clips"] as? NSArray == [["block": 0, "sourceStart": 5, "frames": 100, "recordFrame": 90000, "lane": 1]])
+        #expect(sent["clips"] as? NSArray == [["block": 0, "sourceStart": 5, "sourceFrames": 84, "frames": 100, "recordFrame": 90000, "lane": 1]])
         #expect(sent["previous"] as? NSDictionary == ["timelineID": "tl", "itemIDs": ["z"], "endFrame": 91500])
         #expect((sent["expected"] as? NSDictionary)?["timelineID"] as? String == "tl")
     }

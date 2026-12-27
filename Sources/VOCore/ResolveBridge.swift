@@ -2,6 +2,8 @@ import Foundation
 
 public struct TimelineInfo: Codable, Equatable, Sendable {
     public let projectName, timelineName, timelineID, fps: String
+    /// Cadence du projet : Resolve l'utilise pour compter les images d'un WAV.
+    public let mediaFps: String
     /// Images absolues de la timeline.
     public let startFrame, endFrame: Int
     /// Plage exportée : In/Out, ou toute la timeline.
@@ -38,6 +40,11 @@ public struct PlaceRequest: Codable, Sendable {
 public struct BridgeError: Error, Equatable {
     public let code: String
     public let detail: String
+
+    public init(code: String, detail: String) {
+        self.code = code
+        self.detail = detail
+    }
 }
 
 /// Lance `resolve_bridge.py` avec le Python fourni par Resolve.

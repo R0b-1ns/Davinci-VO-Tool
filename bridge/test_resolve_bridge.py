@@ -37,6 +37,8 @@ class FakeProject:
         self.settings = None
 
     def GetName(self): return "Projet"
+    def GetSetting(self, key): return self.media_fps
+    media_fps = "25"
     def GetCurrentTimeline(self): return self.timeline
     def GetCurrentRenderFormatAndCodec(self): return {"format": "mov", "codec": "ProRes422HQ"}
     def GetCurrentRenderMode(self): return 0
@@ -221,6 +223,7 @@ class FakeEdit(FakeTimeline):
     def __init__(self, shift=0, refuse=False):
         super().__init__()
         self.tracks = [{"name": "Audio 1", "sub": "stereo", "on": True, "items": [FakeItem("musique", 90000, 1500)]}]
+        self.frames = bridge.source_frames
         self.shift, self.refuse, self.count, self.end = shift, refuse, 0, 91500
 
     def GetEndFrame(self): return self.end
@@ -253,7 +256,7 @@ class FakeEdit(FakeTimeline):
         for clip in clips:
             assert clip["mediaType"] == 2
             self.count += 1
-            item = FakeItem(f"vo-{self.count}", clip["recordFrame"] + self.shift, bridge.source_frames(clip))
+            item = FakeItem(f"vo-{self.count}", clip["recordFrame"] + self.shift, self.frames(clip))
             self.tracks[clip["trackIndex"] - 1]["items"].append(item)
             self.end = max(self.end, item.start + item.frames)
             added.append(item)
@@ -261,9 +264,9 @@ class FakeEdit(FakeTimeline):
 
 
 CLIPS = [
-    {"block": 0, "sourceStart": 0, "frames": 100, "recordFrame": 90000, "lane": 0},
-    {"block": 1, "sourceStart": 113, "frames": 150, "recordFrame": 90100, "lane": 1},
-    {"block": 2, "sourceStart": 276, "frames": 50, "recordFrame": 90200, "lane": 0},
+    {"block": 0, "sourceStart": 0, "sourceFrames": 100, "frames": 100, "recordFrame": 90000, "lane": 0},
+    {"block": 1, "sourceStart": 113, "sourceFrames": 150, "frames": 150, "recordFrame": 90100, "lane": 1},
+    {"block": 2, "sourceStart": 276, "sourceFrames": 50, "frames": 50, "recordFrame": 90200, "lane": 0},
 ]
 
 
@@ -271,8 +274,9 @@ class PlaceTests(unittest.TestCase):
     def setUp(self):
         self.edit = FakeEdit()
 
-    def place(self, previous=None, force=False, clips=CLIPS, **changed):
+    def place(self, previous=None, force=False, clips=CLIPS, media_fps="25", **changed):
         project = FakeProject(self.edit)
+        project.media_fps = media_fps
         project.GetMediaPool = lambda: self.edit
         resolve = FakeResolve(project)
         expected = {**bridge.info(resolve), **changed}
@@ -288,6 +292,27 @@ class PlaceTests(unittest.TestCase):
         self.assertEqual([i.start for i in self.edit.tracks[1]["items"]], [90000, 90200])
         self.assertEqual([i.start for i in self.edit.tracks[2]["items"]], [90100])
         self.assertEqual(placed, {"timelineID": "tl-1", "itemIDs": ["vo-1", "vo-2", "vo-3"], "endFrame": 91500})
+
+    def test_other_project_rate_uses_source_frames(self):
+        # 100 images à 25 i/s = 119,88 à 29,97 : Resolve arrondit, à une image près
+        self.edit.frames = lambda clip: bridge.source_frames(clip) * 25 // 30
+        clips = [{**CLIPS[0], "sourceFrames": 120}]
+        self.place(clips=clips, media_fps=30.0)
+        self.assertEqual(self.edit.tracks[1]["items"][0].frames, 100)
+
+    def test_one_frame_off_is_refused_at_the_same_rate(self):
+        self.edit.frames = lambda clip: bridge.source_frames(clip) + 1
+        with self.assertRaises(bridge.BridgeError):
+            self.place()
+
+    def test_one_frame_off_is_accepted_when_rates_differ(self):
+        self.edit.frames = lambda clip: bridge.source_frames(clip) + 1
+        self.place(media_fps=30.0)
+
+    def test_media_rate_is_the_project_rate(self):
+        project = FakeProject(self.edit)
+        project.media_fps = 29.97
+        self.assertEqual(bridge.info(FakeResolve(project))["mediaFps"], "29.97")
 
     def test_never_appends_to_existing_track(self):
         self.edit.tracks[0]["name"] = "VO"
