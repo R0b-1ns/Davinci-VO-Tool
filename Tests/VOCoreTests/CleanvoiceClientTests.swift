@@ -6,9 +6,11 @@ final class StubProtocol: URLProtocol {
     struct Call { let method, url: String; let headers: [String: String]; let body: Data }
     nonisolated(unsafe) static var calls: [Call] = []
     nonisolated(unsafe) static var replies: [(Int, String)] = []
+    /// Contenu rendu par cdn.example.com, à la place du texte.
+    nonisolated(unsafe) static var download: Data?
 
     static func session(_ replies: [(Int, String)]) -> URLSession {
-        calls = []; self.replies = replies
+        calls = []; self.replies = replies; download = nil
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StubProtocol.self]
         return URLSession(configuration: configuration)
@@ -33,7 +35,7 @@ final class StubProtocol: URLProtocol {
         }
         let response = HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(text.utf8))
+        client?.urlProtocol(self, didLoad: request.url!.host == "cdn.example.com" ? Self.download ?? Data(text.utf8) : Data(text.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
 }

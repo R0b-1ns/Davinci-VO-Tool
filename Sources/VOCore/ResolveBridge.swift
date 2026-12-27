@@ -11,6 +11,11 @@ public struct TimelineInfo: Codable, Equatable, Sendable {
 public struct ExportResult: Codable, Equatable, Sendable {
     public let info: TimelineInfo
     public let previewPath: String
+
+    public init(info: TimelineInfo, previewPath: String) {
+        self.info = info
+        self.previewPath = previewPath
+    }
 }
 
 public struct PlaceRequest: Codable, Sendable {
