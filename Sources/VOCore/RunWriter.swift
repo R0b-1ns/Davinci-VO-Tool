@@ -59,8 +59,9 @@ public final class RunWriter: @unchecked Sendable {
 
     public func close() throws {
         try lock.withLock {
-            try writer.append(converter.finish())
-            try writer.close()
+            let tail = Result { try writer.append(converter.finish()) }
+            try writer.close()   // même disque plein : l'en-tête doit couvrir tout le son écrit
+            try tail.get()
         }
     }
 }

@@ -35,6 +35,24 @@ func temporaryFile(_ name: String = "a.wav") throws -> URL {
         withExtendedLifetime(writer) {}
     }
 
+    /// L'app a été tuée : l'en-tête a jusqu'à une seconde de retard sur le son écrit.
+    @Test func repairRecoversTheLastSecond() throws {
+        let url = try temporaryFile()
+        let writer = try WAVWriter(url: url)
+        for _ in 0..<19 { try writer.append([Float](repeating: 0.1, count: 4800)) }
+        #expect(try AVAudioFile(forReading: url).length < 91200)
+        try WAVWriter.repair(url)
+        #expect(try AVAudioFile(forReading: url).length == 91200)
+        withExtendedLifetime(writer) {}
+    }
+
+    @Test func repairLeavesOtherFilesAlone() throws {
+        let url = try temporaryFile()
+        try Data("pas un wav".utf8).write(to: url)
+        try WAVWriter.repair(url)
+        #expect(try Data(contentsOf: url) == Data("pas un wav".utf8))
+    }
+
     @Test func refusesToOverwrite() throws {
         let url = try temporaryFile()
         try Data("prise".utf8).write(to: url)

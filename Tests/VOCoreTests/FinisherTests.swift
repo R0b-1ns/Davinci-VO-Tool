@@ -52,6 +52,14 @@ extension CleanvoiceClientTests {
         #expect(saved.cleanedFile != nil)
     }
 
+    @Test func stoppingDuringTheUploadStillRecordsWhatWasPaid() async throws {
+        let s = try setup()
+        let task = Task { try await clean(s, submitted + [(200, done)]) }
+        task.cancel()
+        _ = await task.result
+        #expect(try s.stored().editID == "e1")
+    }
+
     @Test(arguments: [(200, #"{"status":"FAILURE"}"#), (404, "")])
     func deadEditIsForgotten(reply: (Int, String)) async throws {
         let s = try setup()

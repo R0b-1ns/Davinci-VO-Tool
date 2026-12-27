@@ -38,7 +38,7 @@ public struct Finisher: Sendable {
 
     /// `save` est appelé après chaque étape à ne pas refaire.
     public func clean(
-        _ original: SavedSession, client: CleanvoiceClient, save: @MainActor (SavedSession) throws -> Void
+        _ original: SavedSession, client: CleanvoiceClient, save: @escaping @MainActor (SavedSession) throws -> Void
     ) async throws -> SavedSession {
         var (saved, _) = try assemble(original)
         try await save(saved)
@@ -47,9 +47,18 @@ public struct Finisher: Sendable {
 
         let resuming = saved.editID != nil
         let editID: String
-        if let known = saved.editID { editID = known } else { editID = try await client.submit(url(assembly)) }
-        saved.editID = editID
-        try await save(saved)
+        if let known = saved.editID { editID = known } else {
+            // Tâche à part : annuler n'interrompt pas l'envoi, sinon il serait facturé sans être noté.
+            let start = saved, file = url(assembly)
+            editID = try await Task {
+                let id = try await client.submit(file)
+                var sent = start
+                sent.editID = id
+                try await save(sent)
+                return id
+            }.value
+            saved.editID = editID
+        }
 
         let result: URL
         do {

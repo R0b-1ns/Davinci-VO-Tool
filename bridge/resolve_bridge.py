@@ -59,16 +59,29 @@ def preview_size(timeline):
     return tuple(max(2, round(side * scale / 2) * 2) for side in (width, height))
 
 
-def saved_target_dir(resolve):
+def saved_target_dir(resolve, preset):
     """Dossier d'export de l'utilisateur : un préréglage le contient, mais Resolve ne le recharge pas."""
     with tempfile.TemporaryDirectory() as folder:
         path = os.path.join(folder, "preset")
-        resolve.ExportRenderPreset(RESTORE_PRESET, path)
+        resolve.ExportRenderPreset(preset, path)
         try:
-            root = ElementTree.parse(os.path.join(path, RESTORE_PRESET + ".xml"))
+            root = ElementTree.parse(os.path.join(path, preset + ".xml"))
         except (OSError, ElementTree.ParseError):
             raise BridgeError("render_failed", "Impossible de relire tes réglages d'export.")
         return root.findtext(".//RecordTargetDir") or ""
+
+
+def restore_after_crash(resolve, project, preset):
+    """Un export coupé net (Resolve fermé, Mac éteint) laisse le préréglage : on le remet avant d'en refaire un."""
+    if preset not in (project.GetRenderPresetList() or []):
+        return
+    target = saved_target_dir(resolve, preset)
+    if not project.LoadRenderPreset(preset):
+        raise BridgeError("render_failed", f"Tes réglages d'export sont gardés dans le préréglage « {preset} ». "
+                          "Recharge-le sur la page Deliver, puis supprime-le.")
+    if target:
+        project.SetRenderSettings({"TargetDir": target})
+    project.DeleteRenderPreset(preset)
 
 
 def restore_marks(timeline, marks):
@@ -97,14 +110,18 @@ def export(resolve, target_dir, emit, poll=0.5):
     details = info(resolve)
     page = resolve.GetCurrentPage()
     marks = timeline.GetMarkInOut() or {}
+    # Un nom par projet : ne jamais remettre les réglages d'un autre.
+    preset = f"{RESTORE_PRESET}_{project.GetUniqueId()}"
+    restore_after_crash(resolve, project, preset)
     codec = project.GetCurrentRenderFormatAndCodec()
     mode = project.GetCurrentRenderMode()
-    if not project.SaveAsNewRenderPreset(RESTORE_PRESET):
+    if not project.SaveAsNewRenderPreset(preset):
+        restore_marks(timeline, marks)
         raise BridgeError("render_failed", "Impossible de sauvegarder tes réglages d'export.")
 
     job, target = None, ""
     try:
-        target = saved_target_dir(resolve)
+        target = saved_target_dir(resolve, preset)
         name = f"apercu-{time.strftime('%Y%m%d-%H%M%S')}"
         width, height = preview_size(timeline)
         settings = {
@@ -142,13 +159,14 @@ def export(resolve, target_dir, emit, poll=0.5):
         if job:
             stop_render(project, job)
             project.DeleteRenderJob(job)
-        project.LoadRenderPreset(RESTORE_PRESET)
+        restored = project.LoadRenderPreset(preset)
         if codec.get("codec"):  # vide quand l'API ne connaît pas le codec : le préréglage l'a déjà remis
             project.SetCurrentRenderFormatAndCodec(codec["format"], codec["codec"])
         project.SetCurrentRenderMode(mode)
         if target:
             project.SetRenderSettings({"TargetDir": target})
-        project.DeleteRenderPreset(RESTORE_PRESET)
+        if restored:  # sinon c'est la seule copie de ses réglages
+            project.DeleteRenderPreset(preset)
         resolve.OpenPage(page)
         restore_marks(timeline, marks)
 

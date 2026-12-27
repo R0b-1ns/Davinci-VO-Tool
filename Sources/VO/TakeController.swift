@@ -20,6 +20,8 @@ final class TakeController: ObservableObject {
 
     var isRunning: Bool { run != nil }
     var writeFailure: Error? { run?.writer.failure }
+    /// Secondes écoulées depuis le dernier son reçu du micro.
+    var silence: Double { run.map { Self.now - $0.writer.writtenUntil } ?? 0 }
 
     init(recorder: Recorder) {
         self.recorder = recorder
@@ -93,7 +95,8 @@ final class TakeController: ObservableObject {
         }
         recorder.onBuffer = nil
         self.run = nil
+        let closing = Result { try run.writer.close() }
         if let failure = run.writer.failure { throw failure }
-        try run.writer.close()
+        try closing.get()
     }
 }

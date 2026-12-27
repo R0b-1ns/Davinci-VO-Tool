@@ -27,6 +27,9 @@ class FakeTimeline:
     def GetSetting(self, key): return self.settings[key]
 
 
+PRESET = "VO_TMP_RESTORE_p1"
+
+
 class FakeProject:
     def __init__(self, timeline, status="Complete", preset_saves=True):
         self.timeline = timeline
@@ -37,8 +40,12 @@ class FakeProject:
         self.settings = None
         self.rendering = False
         self.codec = "ProRes422HQ"
+        self.presets = ["YouTube"]
+        self.preset_loads = True
 
     def GetName(self): return "Projet"
+    def GetUniqueId(self): return "p1"
+    def GetRenderPresetList(self): return list(self.presets)
     def GetSetting(self, key): return self.media_fps
     media_fps = "25"
     def GetCurrentTimeline(self): return self.timeline
@@ -47,14 +54,18 @@ class FakeProject:
 
     def SaveAsNewRenderPreset(self, name):
         self.calls.append(("SaveAsNewRenderPreset", name))
-        return self.preset_saves
+        if not self.preset_saves or name in self.presets:
+            return False
+        self.presets.append(name)
+        return True
 
     def LoadRenderPreset(self, name):
         self.calls.append(("LoadRenderPreset", name))
         self.timeline.marks = {}  # comme Resolve 21.1
-        return True
+        return self.preset_loads
 
     def DeleteRenderPreset(self, name):
+        self.presets.remove(name)
         self.calls.append(("DeleteRenderPreset", name))
         return True
 
@@ -119,11 +130,11 @@ class FakeResolve:
 
 
 RESTORED = [
-    ("LoadRenderPreset", "VO_TMP_RESTORE"),
+    ("LoadRenderPreset", PRESET),
     ("SetCurrentRenderFormatAndCodec", "mov", "ProRes422HQ"),
     ("SetCurrentRenderMode", 0),
     ("SetRenderSettings", {"TargetDir": "/Users/moi/Exports"}),
-    ("DeleteRenderPreset", "VO_TMP_RESTORE"),
+    ("DeleteRenderPreset", PRESET),
     ("OpenPage", "edit"),
 ]
 
@@ -189,6 +200,21 @@ class ExportTests(unittest.TestCase):
             self.assertEqual(project.calls[-7:], [("StopRendering",)] + RESTORED)
             self.assertEqual(project.jobs, ["job-user"])
 
+    def test_settings_left_by_a_crash_are_restored_first(self):
+        project = FakeProject(FakeTimeline())
+        project.presets.append(PRESET)
+        self.export(project)
+        self.assertEqual(project.calls[:4], [
+            ("LoadRenderPreset", PRESET), ("SetRenderSettings", {"TargetDir": "/Users/moi/Exports"}),
+            ("DeleteRenderPreset", PRESET), ("SaveAsNewRenderPreset", PRESET)])
+        self.assertEqual(project.presets, ["YouTube"])
+
+    def test_saved_settings_are_kept_when_they_cannot_be_reloaded(self):
+        project = FakeProject(FakeTimeline())
+        project.preset_loads = False
+        self.export(project)
+        self.assertIn(PRESET, project.presets)
+
     def test_refuses_to_start_during_another_render(self):
         project = FakeProject(FakeTimeline())
         project.rendering = True
@@ -228,7 +254,7 @@ class ExportTests(unittest.TestCase):
         project = FakeProject(FakeTimeline(), preset_saves=False)
         with self.assertRaises(bridge.BridgeError):
             self.export(project)
-        self.assertEqual(project.calls, [("SaveAsNewRenderPreset", "VO_TMP_RESTORE")])
+        self.assertEqual(project.calls, [("SaveAsNewRenderPreset", PRESET)])
         self.assertIsNone(project.settings)
 
     def test_vertical_timeline_keeps_its_shape(self):

@@ -22,11 +22,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
-    /// Quitter pendant une prise : on la ferme et on la sauve d'abord.
+    /// Quitter pendant une prise, un envoi ou une pose : on finit de les noter d'abord.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard model.phase != .idle else { return .terminateNow }
+        guard model.phase != .idle || model.finishing != nil else { return .terminateNow }
         Task {
-            await model.stop()
+            await model.quit()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        // Resolve ou le réseau ne répondent plus : on quitte quand même.
+        Task {
+            try? await Task.sleep(for: .seconds(30))
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater

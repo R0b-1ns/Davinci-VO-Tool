@@ -96,6 +96,6 @@ struct MicrophoneBar: View {
                 }
             }
         }
-        .disabled(model.phase == .running)
+        .disabled(model.phase != .idle)
     }
 }

@@ -34,6 +34,19 @@ public final class WAVWriter {
         try handle.close()
     }
 
+    /// Après un arrêt brutal, l'en-tête a jusqu'à une seconde de retard sur le son écrit.
+    public static func repair(_ url: URL) throws {
+        let handle = try FileHandle(forUpdating: url)
+        defer { try? handle.close() }
+        let current = try handle.read(upToCount: 44) ?? Data()
+        let samples = (Int(try handle.seekToEnd()) - 44) / bytesPerSample
+        let expected = header(samples: max(0, samples))
+        // Seulement nos fichiers : même en-tête, tailles mises à part.
+        guard current.count == 44, current[8..<40] == expected[8..<40], current != expected else { return }
+        try handle.seek(toOffset: 0)
+        try handle.write(contentsOf: expected)
+    }
+
     private func updateHeader() throws {
         try handle.seek(toOffset: 0)
         try handle.write(contentsOf: Self.header(samples: sampleCount))

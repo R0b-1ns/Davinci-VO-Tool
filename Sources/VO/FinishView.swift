@@ -25,7 +25,7 @@ struct FinishView: View {
                 HStack {
                     ProgressView().controlSize(.small)
                     Text(step)
-                    Button("Arrêter d'attendre") { model.stopWaiting() }
+                    if model.isCleaning { Button("Arrêter d'attendre") { model.stopWaiting() } }
                 }
             } else if model.timelineChanged {
                 Text("Le montage a changé depuis l'enregistrement.")

@@ -127,6 +127,7 @@ final class AppModel: ObservableObject {
         sessionDir = dir
         isPlaced = false
         message = nil
+        for file in Set(saved.session.takes.map(\.file)) { try? WAVWriter.repair(dir.appendingPathComponent(file)) }
         take.load(URL(fileURLWithPath: saved.export.previewPath))
         screen = .record
     }
@@ -192,6 +193,11 @@ final class AppModel: ObservableObject {
                     message = "L'enregistrement s'est arrêté : \(failure.localizedDescription)"
                     return
                 }
+                if take.silence > 1 {
+                    await stop()
+                    message = "\(inputName) n'envoie plus de son. Ce qui est enregistré est gardé."
+                    return
+                }
                 try? await Task.sleep(for: .milliseconds(100))
             }
         }
@@ -226,6 +232,12 @@ final class AppModel: ObservableObject {
             await endRun()
         }
         phase = .idle
+    }
+
+    func quit() async {
+        let pending = finishing == nil ? nil : activity
+        await stop()
+        await pending?.value
     }
 
     private func endRun() async {
@@ -275,7 +287,7 @@ final class AppModel: ObservableObject {
         timelineChanged = false
         isPlaced = false
         lastFinishCleaned = cleaning
-        finishing = cleaning ? "Nettoyage par Cleanvoice…" : "Préparation du son…"
+        finishing = cleaning ? Self.cleaningStep : "Préparation du son…"
         activity = Task {
             defer { finishing = nil }
             do {
@@ -301,6 +313,9 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private static let cleaningStep = "Nettoyage par Cleanvoice…"
+    /// La pose, elle, ne s'interrompt pas.
+    var isCleaning: Bool { finishing == Self.cleaningStep }
     private var lastFinishCleaned = true
     func placeAnyway() { finish(cleaning: lastFinishCleaned, force: true) }
 
