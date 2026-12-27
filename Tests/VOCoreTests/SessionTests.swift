@@ -21,7 +21,7 @@ import Testing
         #expect(s.takes.map(\.videoStart) == [0, 4, 9.5])
         #expect(s.takes.map(\.fileStart) == [0, 4, 9.5])
         #expect(s.takes.map(\.duration) == [4, 5.5, 2.5])
-        #expect(s.takes.allSatisfy(\.complete))
+        #expect(s.takes.map(\.complete) == [true, true, true])
         #expect(s.overflows().isEmpty)
     }
 
