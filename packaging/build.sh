@@ -1,7 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-swift build -c release
+# VO_PROBE=1 : version de diagnostic, à remplacer par une version normale après le test.
+if [ -n "${VO_PROBE:-}" ]; then swift build -c release -Xswiftc -DVO_PROBE; else swift build -c release; fi
 APP=dist/VO.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"

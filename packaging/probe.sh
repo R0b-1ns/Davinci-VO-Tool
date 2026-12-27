@@ -1,5 +1,6 @@
 #!/bin/bash
 # Vérifie qu'un micro est capté : probe.sh <UID>. Émet une phrase sur les haut-parleurs du Mac.
+# Demande une version installée avec VO_PROBE=1 packaging/build.sh && packaging/install.sh.
 set -euo pipefail
 OUT=$(mktemp -t vo-probe)
 rm -f "$OUT"

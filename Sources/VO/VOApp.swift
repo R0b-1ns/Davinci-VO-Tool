@@ -3,7 +3,9 @@ import SwiftUI
 
 @main
 struct VOApp: App {
+    #if VO_PROBE
     init() { Probe.runIfRequested() }
+    #endif
 
     var body: some Scene {
         Window("VO", id: "main") { MicrophoneCheckView() }

@@ -1,3 +1,5 @@
+// Absent de l'app installée : sinon, n'importe quel programme pourrait enregistrer avec l'autorisation micro de VO.
+#if VO_PROBE
 import AVFoundation
 
 /// Diagnostic : `VO --probe <UID> <secondes> <fichier>` écoute un micro et écrit ce qui a été capté.
@@ -57,3 +59,4 @@ enum Probe {
         exit(0)
     }
 }
+#endif
