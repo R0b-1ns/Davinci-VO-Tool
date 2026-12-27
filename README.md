@@ -23,6 +23,7 @@ In Resolve: `Workspace > Scripts > VO`. If the entry is missing, restart Resolve
 
 1. In Resolve, open your timeline. Set In and Out points to work on just one section.
 2. Launch VO. The preview is exported while you paste your script or import a `.txt` file. **An empty line separates two blocks.** Then click "Continuer" (Continue).
+   A timecoded transcript (lines starting with `00:04`) also works: the timecodes are removed and each sentence becomes a block. A new sentence is a line that starts with a capital letter or follows a `.`, `!` or `?`. The timecodes are not used to place the voice.
 3. Choose your microphone and check that the level bar moves.
 4. Press **REC**, then speak after the countdown.
 5. Click **Terminer…** (Finish), then either "Nettoyer et poser la VO" (clean with Cleanvoice and place; the billed minutes are shown first) or "Poser le son brut" (place the raw audio, free).

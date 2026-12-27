@@ -6,6 +6,20 @@ import Testing
     @Test func blankLineSeparatesBlocks() { #expect(ScriptParser.blocks(from: "Un\nsuite\n\nDeux") == ["Un\nsuite", "Deux"]) }
     @Test func windowsLineEndsAndSpaces() { #expect(ScriptParser.blocks(from: "Un\r\n\r\nDeux\r\n \t\r\n\r\n") == ["Un", "Deux"]) }
     @Test func emptyTextHasNoBlock() { #expect(ScriptParser.blocks(from: "  \n\n") == []) }
+    @Test func timecodedLinesBecomeSentences() {
+        let text = "00:00  Hier matin\n00:01  on est partis\n00:03  Le bateau était là\n00:05  Mais...\n00:06  où est le capitaine ?\n00:08  il dort !\n1:00:09  20 minutes plus tard\n1:00:10  On part"
+        #expect(ScriptParser.blocks(from: text) == [
+            "Hier matin on est partis", "Le bateau était là", "Mais... où est le capitaine ?", "il dort !", "20 minutes plus tard", "On part",
+        ])
+    }
+    @Test func timecodesAloneOrInBrackets() {
+        #expect(ScriptParser.blocks(from: "0:00\nUn début\n0:02\net sa suite\n0:04\nUne fin") == ["Un début et sa suite", "Une fin"])
+        #expect(ScriptParser.blocks(from: "[00:00.500] Un\n[00:02,250] deux\n\n(00:04) trois") == ["Un deux", "trois"])
+    }
+    @Test func ordinaryTextKeepsItsTimes() {
+        #expect(ScriptParser.blocks(from: "10:30 au port\nOn attend\n\n12:00 on part\nEnfin\nVoilà") == ["10:30 au port\nOn attend", "12:00 on part\nEnfin\nVoilà"])
+        #expect(ScriptParser.blocks(from: "10:30 au port") == ["10:30 au port"])
+    }
     @Test func decodesCommonEncodings() {
         #expect(ScriptParser.decode(Data([0xE9, 0x74, 0xE9])) == "été")
         #expect(ScriptParser.decode(Data("été".utf8)) == "été")
