@@ -4,36 +4,81 @@ import VOCore
 
 struct RecordView: View {
     @ObservedObject var model: AppModel
+    @State private var videoSize = CGSize(width: 16, height: 9)
+    @AppStorage("showsBlocks") private var showsBlocks = true
 
     private var session: Session { model.saved?.session ?? Session(blocks: []) }
+    private var isPortrait: Bool { videoSize.height >= videoSize.width }
 
     var body: some View {
-        HStack(spacing: 16) {
-            VStack(spacing: 12) {
-                VideoView(player: model.take.player)
-                    .overlay(alignment: .topLeading) { status.padding(12) }
-                    .overlay { countdown }
-                    .frame(minHeight: 200)
-                prompter
-                MicrophoneBar(model: model, inputs: model.inputs, recorder: model.recorder)
-                controls
+        VStack(spacing: 14) {
+            header
+            HStack(spacing: 16) {
+                // Un seul calque vidéo pour les deux dispositions.
+                let layout = isPortrait ? AnyLayout(HStackLayout(spacing: 24)) : AnyLayout(VStackLayout(spacing: 16))
+                layout {
+                    VideoView(player: model.take.player)
+                        .aspectRatio(videoSize, contentMode: .fit)
+                        .overlay(alignment: .topLeading) { status.padding(12) }
+                        .overlay { countdown }
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .layoutPriority(1)
+                    prompter
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if showsBlocks { blockList.frame(width: 250) }
             }
-            blockList.frame(width: 260)
+            HStack(spacing: 14) {
+                recordButton
+                MicrophoneBar(model: model, inputs: model.inputs, recorder: model.recorder)
+            }
+            .panel()
         }
         .background(KeyCatcher(model: model))
+        .onReceive(model.take.player.publisher(for: \.currentItem?.presentationSize).receive(on: RunLoop.main)) { size in
+            if let size, size.width > 0, size.height > 0 { videoSize = size }
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Text(model.saved?.export.info.timelineName ?? "").font(.headline).lineLimit(1)
+            Spacer()
+            Button("Réexporter l'aperçu") { Task { await model.reexport() } }.disabled(model.isBusy)
+            Toggle(isOn: $showsBlocks) { Label("Blocs", systemImage: "sidebar.right") }.toggleStyle(.button)
+            Button("Terminer…") { model.screen = .finish }
+                .buttonStyle(.borderedProminent).disabled(session.takes.isEmpty || model.isBusy)
+        }
     }
 
     private var prompter: some View {
         VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Bloc \(model.block + 1) sur \(session.blocks.count)").monospacedDigit()
+                if model.phase == .running {
+                    Text("Espace : suivant · R : reprendre · Échap : arrêter").lineLimit(1).minimumScaleFactor(0.7)
+                } else {
+                    step(-1, "chevron.left", "Bloc précédent")
+                    step(1, "chevron.right", "Bloc suivant")
+                }
+            }
+            .font(.callout).foregroundStyle(.secondary).frame(height: 24)
             ScrollView {
-                Text(text(model.block)).font(.system(size: 34, weight: .semibold))
+                Text(text(model.block)).font(.system(size: 34, weight: .semibold)).lineSpacing(4)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .id(model.block)
-            Text(text(model.block + 1)).font(.title2).foregroundStyle(.secondary).lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if session.blocks.indices.contains(model.block + 1) {
+                Text("Ensuite : \(text(model.block + 1))").font(.title3).foregroundStyle(.secondary).lineLimit(2)
+            }
         }
-        .frame(minHeight: 170)
+        .frame(minWidth: 280, maxWidth: .infinity, minHeight: 170, maxHeight: .infinity, alignment: .leading)
+    }
+
+    private func step(_ offset: Int, _ image: String, _ label: String) -> some View {
+        Button { model.chosenBlock = model.block + offset } label: { Image(systemName: image) }
+            .accessibilityLabel(label).help(label)
+            .disabled(model.isBusy || !session.blocks.indices.contains(model.block + offset))
     }
 
     private func text(_ block: Int) -> String { session.blocks.indices.contains(block) ? session.blocks[block] : "" }
@@ -57,49 +102,58 @@ struct RecordView: View {
         }
     }
 
-    private var controls: some View {
-        HStack {
-            if model.phase == .idle {
-                Button("● REC") { model.record() }.controlSize(.large).tint(.red).buttonStyle(.borderedProminent)
-                Text("Bloc \(model.block + 1) sur \(session.blocks.count)").foregroundStyle(.secondary)
-                Spacer()
-                Button("Réexporter l'aperçu") { Task { await model.reexport() } }.disabled(model.isBusy)
-                Button("Terminer…") { model.screen = .finish }.disabled(session.takes.isEmpty || model.isBusy)
-            } else {
-                Button("Arrêter") { Task { await model.stop() } }.controlSize(.large)
-                if model.phase == .running {
-                    Text("Espace : bloc suivant · R : reprendre ce bloc · Échap : arrêter").foregroundStyle(.secondary)
-                }
-                Spacer()
-            }
+    @ViewBuilder private var recordButton: some View {
+        if model.phase == .idle {
+            Button { model.record() } label: { Label("REC", systemImage: "record.circle") }
+                .controlSize(.large).tint(.red).buttonStyle(.borderedProminent).disabled(model.isBusy)
+        } else {
+            Button { Task { await model.stop() } } label: { Label("Arrêter", systemImage: "stop.fill") }.controlSize(.large)
         }
     }
 
     private var blockList: some View {
         let overflows = session.overflows()
-        return ScrollViewReader { proxy in
-            List(session.blocks.indices, id: \.self) { block in
-                HStack {
-                    Button { model.chosenBlock = block } label: {
-                        VStack(alignment: .leading) {
-                            Text("\(block + 1). \(session.blocks[block])").lineLimit(2)
-                            Text(state(block, overflows)).font(.caption).foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    if session.selectedTake(for: block) != nil {
-                        Button { model.replay(block) } label: { Image(systemName: "play.circle") }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel("Réécouter le bloc \(block + 1)")
-                    }
+        let done = session.blocks.indices.filter { session.selectedTake(for: $0)?.complete == true }.count
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("\(done) sur \(session.blocks.count) faits").font(.callout).foregroundStyle(.secondary).padding(.horizontal, 12)
+            ScrollViewReader { proxy in
+                List(session.blocks.indices, id: \.self) { block in
+                    row(block, overflows).listRowBackground(block == model.block ? Color.brand.opacity(0.35) : Color.clear)
                 }
-                .listRowBackground(block == model.block ? Color.accentColor.opacity(0.2) : nil)
+                .scrollContentBackground(.hidden)
+                .onAppear { proxy.scrollTo(model.block, anchor: .center) }
+                .onChange(of: model.block) { proxy.scrollTo(model.block) }
             }
-            .onChange(of: model.block) { proxy.scrollTo(model.block) }
+            .disabled(model.isBusy)
         }
-        .disabled(model.isBusy)
+        .padding(.top, 12)
+        .background(Color.panel, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func row(_ block: Int, _ overflows: Set<Int>) -> some View {
+        let take = session.selectedTake(for: block), state = state(block, overflows)
+        return HStack(spacing: 8) {
+            Button { model.chosenBlock = block } label: {
+                HStack(spacing: 8) {
+                    Text("\(block + 1)").monospacedDigit().foregroundStyle(.secondary).frame(minWidth: 22, alignment: .trailing)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(session.blocks[block]).lineLimit(1)
+                        if take != nil, state != "Fait" { Text(state).font(.caption).foregroundStyle(.orange) }
+                    }
+                    Spacer(minLength: 0)
+                    if state == "Fait" { Image(systemName: "checkmark").foregroundStyle(.green) }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(session.blocks[block])
+            .accessibilityLabel("Bloc \(block + 1), \(state). \(session.blocks[block])")
+            if take != nil {
+                Button { model.replay(block) } label: { Image(systemName: "play.circle") }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Réécouter le bloc \(block + 1)")
+            }
+        }
     }
 
     private func state(_ block: Int, _ overflows: Set<Int>) -> String {

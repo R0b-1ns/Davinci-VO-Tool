@@ -23,11 +23,17 @@ final class Recorder: ObservableObject {
         get { queue.sync { bufferHandler } }
         set { queue.sync { bufferHandler = newValue } }
     }
+    /// Le même son, pour le retour casque.
+    var onMonitor: ((AVAudioPCMBuffer) -> Void)? {
+        get { queue.sync { monitorHandler } }
+        set { queue.sync { monitorHandler = newValue } }
+    }
     /// Appelé sur le fil principal.
     var onDisconnect: (() -> Void)?
 
     private let queue = DispatchQueue(label: "local.vo.recorder", qos: .userInteractive)
     private var bufferHandler: ((AVAudioPCMBuffer, Double) -> Void)?
+    private var monitorHandler: ((AVAudioPCMBuffer) -> Void)?
     private(set) var format: AVAudioFormat?
     private var device: AudioDeviceID?
     private var procID: AudioDeviceIOProcID?
@@ -107,6 +113,7 @@ final class Recorder: ObservableObject {
         memcpy(target, source, Int(bytes))
 
         bufferHandler?(buffer, host)
+        monitorHandler?(buffer)
 
         let samples = target.assumingMemoryBound(to: Float.self)
         var peak: Float = 0

@@ -33,6 +33,9 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Retour micro. Jamais retenu : au lancement, le casque n'est peut-être pas branché.
+    @Published private(set) var hearsMic = false
+
     // Fin
     @Published private(set) var finishing: String?
     @Published private(set) var timelineChanged = false
@@ -41,6 +44,7 @@ final class AppModel: ObservableObject {
     let inputs = AudioInputs()
     let recorder = Recorder()
     let take: TakeController
+    private let monitor = Monitor()
     private let store = SessionStore(root: URL.moviesDirectory.appendingPathComponent("VO", isDirectory: true))
     private let bridge = ResolveBridge(script: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/resolve_bridge.py"))
     private var peak: Float = 0
@@ -53,6 +57,11 @@ final class AppModel: ObservableObject {
         take.player.isMuted = !hearsVideo
         peakObserver = recorder.$level.sink { [weak self] level in self?.peak = max(self?.peak ?? 0, level) }
         recorder.onDisconnect = { [weak self] in self?.microphoneLost() }
+        monitor.onOutputChange = { [weak self] in
+            guard let self, hearsMic else { return }
+            setHearsMic(false)
+            message = "La sortie son a changé : le retour micro est coupé."
+        }
         resumable = (try? store.latest()).flatMap { $0 }.map { (dir: $0.0, saved: $0.1) }
     }
 
@@ -74,7 +83,24 @@ final class AppModel: ObservableObject {
         do {
             try recorder.start(inputUID: uid)
             message = nil   // « débranché » ne s'applique plus
+            if hearsMic { try monitor.start(recorder) }
         } catch { message = Self.describe(error) }
+    }
+
+    func setHearsMic(_ on: Bool) {
+        monitor.stop(recorder)
+        hearsMic = false
+        guard on else { return }
+        guard recorder.format != nil else { message = "Choisis ton micro."; return }
+        guard !Monitor.playsOnMacSpeakers else {
+            message = "Branche un casque : sur les haut-parleurs du Mac, le retour micro sifflerait."
+            return
+        }
+        do {
+            try monitor.start(recorder)
+            hearsMic = true
+            message = nil
+        } catch { message = "Le retour micro n'a pas démarré : \(error.localizedDescription)" }
     }
 
     private func microphoneLost() {

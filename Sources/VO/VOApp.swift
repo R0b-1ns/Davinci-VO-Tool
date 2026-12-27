@@ -38,6 +38,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+extension Color {
+    static let brand = Color(red: 0.06, green: 0.48, blue: 0.37)
+    static let panel = Color(red: 0.137, green: 0.145, blue: 0.161)
+}
+
+extension View {
+    func panel() -> some View { padding(12).background(Color.panel, in: RoundedRectangle(cornerRadius: 12)) }
+}
+
 private struct RootView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var inputs: AudioInputs
@@ -55,6 +64,10 @@ private struct RootView: View {
             }
         }
         .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(red: 0.09, green: 0.094, blue: 0.106))
+        .tint(.brand)
+        .preferredColorScheme(.dark)
         .frame(minWidth: 900, minHeight: 680)
         .task(id: "\(inputs.selectedUID ?? "") \(inputs.selectionMissing)") { await model.listen() }
     }

@@ -25,7 +25,9 @@ Dans Resolve : `Workspace > Scripts > VO`. Si l'entrée n'apparaît pas, redéma
 | R | Reprendre ce bloc |
 | Échap | Arrêter |
 
-Pour refaire un ancien bloc, choisis-le à droite puis REC. « Entendre la vidéo » demande un casque, sinon le micro reprend le son.
+Pour refaire un ancien bloc, choisis-le à droite puis REC. Le bouton « Blocs » masque la liste.
+
+« Retour micro » te fait entendre ta voix dans ton casque (filaire de préférence : le Bluetooth ajoute du retard). L'enregistrement ne change pas. Il est coupé à chaque lancement, si la sortie son change, et refusé sur les haut-parleurs du Mac. « Son vidéo » demande aussi un casque, sinon le micro reprend le son.
 
 5. **Terminer…**, puis « Nettoyer et poser la VO » (Cleanvoice, minutes facturées affichées avant) ou « Poser le son brut » (gratuit).
 

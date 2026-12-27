@@ -47,10 +47,12 @@ struct FinishView: View {
             if model.isPlaced {
                 Label("La VO est posée sur une nouvelle piste.", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
             }
-            Spacer()
+            Divider()
             Button("Retour aux blocs") { model.screen = .record }.disabled(model.isBusy)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(width: 520, alignment: .leading)
+        .padding(16).panel()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .disabled(model.exportProgress != nil)
     }
 

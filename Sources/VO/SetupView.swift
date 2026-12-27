@@ -23,9 +23,11 @@ struct SetupView: View {
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
             HStack {
                 Button("Nouvelle") { model.startOver() }
-                Button("Reprendre la dernière session") { model.resume() }.keyboardShortcut(.defaultAction)
+                Button("Reprendre la dernière session") { model.resume() }
+                    .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
             }
         }
+        .padding(24).panel()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -39,14 +41,16 @@ struct SetupView: View {
             }
             TextEditor(text: $model.script)
                 .font(.title3)
+                .scrollContentBackground(.hidden)
                 .accessibilityLabel("Ton texte")
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(.separator))
+                .panel()
             Text(blockCount == 0 ? "Laisse une ligne vide entre deux blocs." : "\(blockCount) bloc\(blockCount > 1 ? "s" : "")")
                 .foregroundStyle(.secondary)
-            MicrophoneBar(model: model, inputs: model.inputs, recorder: model.recorder)
+            MicrophoneBar(model: model, inputs: model.inputs, recorder: model.recorder).panel()
             HStack {
                 Spacer()
                 Button("Continuer") { model.startSession() }
+                    .controlSize(.large).buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(model.newExport == nil || blockCount == 0)
             }
@@ -79,16 +83,26 @@ struct MicrophoneBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            HStack(spacing: 10) {
+                Image(systemName: "mic.fill").foregroundStyle(.secondary).accessibilityHidden(true)
                 Picker("Micro", selection: $inputs.selectedUID) {
                     if inputs.selectedUID == nil { Text("Choisir…").tag(String?.none) }
                     if inputs.selectionMissing { Text("\(model.inputName) (débranché)").tag(inputs.selectedUID) }
                     ForEach(inputs.all) { Text($0.name).tag(Optional($0.id)) }
                 }
-                .frame(maxWidth: 320)
+                .labelsHidden()
+                .frame(maxWidth: 220)
+                .disabled(model.phase != .idle)
                 ProgressView(value: Double(recorder.level)).accessibilityLabel("Niveau du micro")
-                Toggle("Entendre la vidéo", isOn: $model.hearsVideo).help("Avec un casque : sinon le micro reprend le son de la vidéo.")
+                Toggle(isOn: Binding { model.hearsMic } set: { model.setHearsMic($0) }) {
+                    Label("Retour micro", systemImage: "headphones")
+                }
+                .help("T'entendre dans ton casque, de préférence filaire. L'enregistrement ne change pas.")
+                Toggle(isOn: $model.hearsVideo) { Label("Son vidéo", systemImage: "speaker.wave.2") }
+                    .help("Avec un casque : sinon le micro reprend le son de la vidéo.")
             }
+            .toggleStyle(.button)
+            .fixedSize(horizontal: false, vertical: true)
             if model.microphoneDenied {
                 HStack {
                     Text("VO n'a pas accès au micro.").foregroundStyle(.red)
@@ -96,6 +110,5 @@ struct MicrophoneBar: View {
                 }
             }
         }
-        .disabled(model.phase != .idle)
     }
 }
