@@ -98,14 +98,19 @@ public final class ResolveBridge: Sendable {
         try? stdin.fileHandleForWriting.write(contentsOf: payload)
         try? stdin.fileHandleForWriting.close()
 
-        var last = ""
-        for try await line in stdout.fileHandleForReading.bytes.lines {
-            last = line
-            guard let message = try? JSONDecoder().decode(Message<Result>.self, from: Data(line.utf8)) else { continue }
-            if let value = message.progress { progress?(value) }
-            if let code = message.error { throw BridgeError(code: code, detail: message.detail ?? "") }
-            if let result = message.ok { return result }
+        // Annuler demande au script de s'arrêter ; il répond une fois les réglages de Resolve remis.
+        return try await withTaskCancellationHandler {
+            var last = ""
+            for try await line in stdout.fileHandleForReading.bytes.lines {
+                last = line
+                guard let message = try? JSONDecoder().decode(Message<Result>.self, from: Data(line.utf8)) else { continue }
+                if let value = message.progress { progress?(value) }
+                if let code = message.error { throw BridgeError(code: code, detail: message.detail ?? "") }
+                if let result = message.ok { return result }
+            }
+            throw BridgeError(code: "unexpected", detail: last)
+        } onCancel: {
+            process.terminate()
         }
-        throw BridgeError(code: "unexpected", detail: last)
     }
 }

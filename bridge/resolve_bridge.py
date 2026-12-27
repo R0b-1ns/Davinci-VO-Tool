@@ -5,6 +5,7 @@ Répond une ligne JSON par message : {"progress": n}, {"ok": ...} ou {"error": c
 """
 import json
 import os
+import signal
 import sys
 import tempfile
 import time
@@ -79,8 +80,20 @@ def restore_marks(timeline, marks):
             timeline.SetMarkInOut(saved.get("in", 0), saved.get("out", last), kind)
 
 
+def stop_render(project, job, timeout=15):
+    """Export interrompu : arrête notre rendu, jamais celui d'un autre, avant de remettre les réglages."""
+    if project.GetRenderJobStatus(job).get("JobStatus") != "Rendering" or not project.IsRenderingInProgress():
+        return
+    project.StopRendering()
+    deadline = time.monotonic() + timeout
+    while project.IsRenderingInProgress() and time.monotonic() < deadline:
+        time.sleep(0.1)
+
+
 def export(resolve, target_dir, emit, poll=0.5):
     project, timeline = current(resolve)
+    if project.IsRenderingInProgress():
+        raise BridgeError("render_busy")
     details = info(resolve)
     page = resolve.GetCurrentPage()
     marks = timeline.GetMarkInOut() or {}
@@ -127,9 +140,11 @@ def export(resolve, target_dir, emit, poll=0.5):
         return {"info": details, "previewPath": os.path.join(target_dir, name + ".mp4")}
     finally:
         if job:
+            stop_render(project, job)
             project.DeleteRenderJob(job)
         project.LoadRenderPreset(RESTORE_PRESET)
-        project.SetCurrentRenderFormatAndCodec(codec["format"], codec["codec"])
+        if codec.get("codec"):  # vide quand l'API ne connaît pas le codec : le préréglage l'a déjà remis
+            project.SetCurrentRenderFormatAndCodec(codec["format"], codec["codec"])
         project.SetCurrentRenderMode(mode)
         if target:
             project.SetRenderSettings({"TargetDir": target})
@@ -215,6 +230,15 @@ def send(message):
 
 
 def main():
+    # L'app annule par SIGTERM : on le note, et l'export s'arrête à sa prochaine étape puis nettoie.
+    cancelled = []
+    signal.signal(signal.SIGTERM, lambda *_: cancelled.append(True))
+
+    def progress(percent):
+        if cancelled:
+            raise BridgeError("cancelled")
+        send({"progress": percent})
+
     try:
         params = json.loads(sys.stdin.read() or "{}")
         import DaVinciResolveScript
@@ -224,7 +248,7 @@ def main():
         if command == "info":
             result = info(resolve)
         elif command == "export":
-            result = export(resolve, params["targetDir"], lambda n: send({"progress": n}))
+            result = export(resolve, params["targetDir"], progress)
         elif command == "place":
             result = place(resolve, params)
         else:

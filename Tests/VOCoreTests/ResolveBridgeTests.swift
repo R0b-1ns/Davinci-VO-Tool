@@ -49,6 +49,25 @@ import Testing
         #expect((sent["expected"] as? NSDictionary)?["timelineID"] as? String == "tl")
     }
 
+    @Test func cancellingAsksTheScriptToCleanUp() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let script = dir.appendingPathComponent("fake.sh")
+        try """
+        trap 'echo propre > "\(dir.path)/fin"; echo "{\\"error\\": \\"cancelled\\"}"; exit 0' TERM
+        echo '{"progress": 1}'
+        while true; do sleep 0.05; done
+        """.write(to: script, atomically: true, encoding: .utf8)
+        let sut = ResolveBridge(python: URL(fileURLWithPath: "/bin/sh"), script: script)
+        let started = Locked(false)
+        let task = Task { try await sut.export(to: dir) { _ in started.update { $0 = true } } }
+        while !started.value { try await Task.sleep(for: .milliseconds(10)) }
+        task.cancel()
+        await #expect(throws: (any Error).self) { try await task.value }
+        for _ in 0..<100 where !FileManager.default.fileExists(atPath: dir.path + "/fin") { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(FileManager.default.fileExists(atPath: dir.path + "/fin"))
+    }
+
     @Test func errorLineBecomesBridgeError() async throws {
         let sut = try bridge([#"{"error": "no_timeline", "detail": "rien"}"#])
         await #expect(throws: BridgeError(code: "no_timeline", detail: "rien")) { try await sut.info() }

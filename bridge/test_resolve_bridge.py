@@ -35,12 +35,14 @@ class FakeProject:
         self.calls = []
         self.jobs = ["job-user"]
         self.settings = None
+        self.rendering = False
+        self.codec = "ProRes422HQ"
 
     def GetName(self): return "Projet"
     def GetSetting(self, key): return self.media_fps
     media_fps = "25"
     def GetCurrentTimeline(self): return self.timeline
-    def GetCurrentRenderFormatAndCodec(self): return {"format": "mov", "codec": "ProRes422HQ"}
+    def GetCurrentRenderFormatAndCodec(self): return {"format": "mov", "codec": self.codec}
     def GetCurrentRenderMode(self): return 0
 
     def SaveAsNewRenderPreset(self, name):
@@ -76,8 +78,15 @@ class FakeProject:
         self.jobs.append("job-vo")
         return "job-vo"
 
+    def IsRenderingInProgress(self): return self.rendering
+
+    def StopRendering(self):
+        self.calls.append(("StopRendering",))
+        self.rendering = False
+
     def StartRendering(self, ids, isInteractiveMode=False):
         self.calls.append(("StartRendering", tuple(ids)))
+        self.rendering = self.status == "Rendering"
         return True
 
     def GetRenderJobStatus(self, job):
@@ -166,6 +175,33 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "render_failed")
         self.assertIn("disque plein", caught.exception.detail)
         self.assertEqual(project.calls[-6:], RESTORED)
+
+    def test_interrupted_export_stops_its_render_then_restores(self):
+        # Annuler, ou fermer l'app : l'écriture de la progression échoue.
+        for error in (bridge.BridgeError("cancelled"), BrokenPipeError()):
+            project = FakeProject(FakeTimeline(), status="Rendering")
+
+            def emit(_):
+                raise error
+
+            with self.assertRaises(type(error)), tempfile.TemporaryDirectory() as folder:
+                bridge.export(FakeResolve(project), folder, emit, poll=0)
+            self.assertEqual(project.calls[-7:], [("StopRendering",)] + RESTORED)
+            self.assertEqual(project.jobs, ["job-user"])
+
+    def test_refuses_to_start_during_another_render(self):
+        project = FakeProject(FakeTimeline())
+        project.rendering = True
+        with self.assertRaises(bridge.BridgeError) as caught:
+            self.export(project)
+        self.assertEqual(caught.exception.code, "render_busy")
+        self.assertEqual(project.calls, [])
+
+    def test_codec_unknown_to_the_api_is_left_to_the_preset(self):
+        project = FakeProject(FakeTimeline())
+        project.codec = ""
+        self.export(project)
+        self.assertNotIn(("SetCurrentRenderFormatAndCodec", "mov", ""), project.calls)
 
     def test_export_restores_in_out_marks(self):
         marks = {"video": {"in": 240, "out": 480}, "audio": {"in": 250, "out": 490}}

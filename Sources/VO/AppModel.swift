@@ -335,6 +335,8 @@ final class AppModel: ObservableObject {
             return "Ouvre une timeline dans Resolve, puis réessaie."
         case "wrong_timeline":
             return "Ouvre la timeline « \(error.detail) » dans Resolve, puis réessaie."
+        case "render_busy":
+            return "Resolve est en train d'exporter. Attends la fin, puis réessaie."
         case "render_failed":
             return "L'aperçu n'a pas pu être exporté. \(error.detail)"
         case "place_failed":
