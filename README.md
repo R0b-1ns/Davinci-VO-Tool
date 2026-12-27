@@ -22,7 +22,7 @@ In Resolve: `Workspace > Scripts > VO`. If the entry is missing, restart Resolve
 ## Use
 
 1. In Resolve, open your timeline. Set In and Out points to work on just one section.
-2. Launch VO. The preview is exported while you paste your script or import a `.txt` file. **An empty line separates two blocks.** The script can no longer be edited after "Continuer" (Continue).
+2. Launch VO. The preview is exported while you paste your script or import a `.txt` file. **An empty line separates two blocks.** Then click "Continuer" (Continue).
 3. Choose your microphone and check that the level bar moves.
 4. Press **REC**, then speak after the countdown.
 5. Click **Terminer…** (Finish), then either "Nettoyer et poser la VO" (clean with Cleanvoice and place; the billed minutes are shown first) or "Poser le son brut" (place the raw audio, free).
@@ -36,6 +36,8 @@ While recording:
 | Esc | Stop |
 
 To redo an earlier block, select it in the list on the right, then press REC. The "Blocs" button hides the list.
+
+To change the script during a session, click "Modifier le texte" (Edit script). Each take follows its block, even if you add, move or reword blocks. A reworded block is marked "Texte modifié" (text changed) so you can decide whether to record it again. No take is deleted: if you put a removed block back with the same text, its take comes back.
 
 The script sits beside a vertical video and below a horizontal one.
 

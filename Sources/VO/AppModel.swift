@@ -274,6 +274,20 @@ final class AppModel: ObservableObject {
         do { try await take.stopRun() } catch { message = Self.describe(error) }
     }
 
+    /// Faux si rien n'a été enregistré : la fenêtre reste ouverte.
+    func editScript(_ text: String) -> Bool {
+        let blocks = ScriptParser.blocks(from: text)
+        guard !isBusy, !blocks.isEmpty, var new = saved else { return false }
+        if let chosenBlock { new.session.select(chosenBlock) }
+        new.session.edit(blocks: blocks)
+        do { try update(new) } catch {
+            message = "La session n'a pas pu être sauvée : \(error.localizedDescription)"
+            return false
+        }
+        chosenBlock = nil
+        return true
+    }
+
     func replay(_ block: Int) {
         guard phase == .idle, let dir = sessionDir, let chosen = saved?.session.selectedTake(for: block) else { return }
         chosenBlock = block

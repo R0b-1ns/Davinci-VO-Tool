@@ -5,6 +5,7 @@ import VOCore
 struct RecordView: View {
     @ObservedObject var model: AppModel
     @State private var videoSize = CGSize(width: 16, height: 9)
+    @State private var editing = false
     @AppStorage("showsBlocks") private var showsBlocks = true
 
     private var session: Session { model.saved?.session ?? Session(blocks: []) }
@@ -35,6 +36,7 @@ struct RecordView: View {
             .panel()
         }
         .background(KeyCatcher(model: model))
+        .sheet(isPresented: $editing) { ScriptEditor(model: model, text: session.blocks.joined(separator: "\n\n")) }
         .onReceive(model.take.player.publisher(for: \.currentItem?.presentationSize).receive(on: RunLoop.main)) { size in
             if let size, size.width > 0, size.height > 0 { videoSize = size }
         }
@@ -44,6 +46,7 @@ struct RecordView: View {
         HStack(spacing: 10) {
             Text(model.saved?.export.info.timelineName ?? "").font(.headline).lineLimit(1)
             Spacer()
+            Button { editing = true } label: { Label("Modifier le texte", systemImage: "pencil") }.disabled(model.isBusy)
             Button("Réexporter l'aperçu") { Task { await model.reexport() } }.disabled(model.isBusy)
             Toggle(isOn: $showsBlocks) { Label("Blocs", systemImage: "sidebar.right") }.toggleStyle(.button)
             Button("Terminer…") { model.screen = .finish }
@@ -159,8 +162,40 @@ struct RecordView: View {
     private func state(_ block: Int, _ overflows: Set<Int>) -> String {
         guard let take = session.selectedTake(for: block) else { return "À faire" }
         if !take.complete { return "Interrompu" }
+        if session.textChanged(block) { return "Texte modifié" }
         if overflows.contains(block) { return "Fait · déborde sur le suivant" }
         return take.videoEnd > model.previewDuration + 0.05 ? "Fait · dépasse la vidéo" : "Fait"
+    }
+}
+
+private struct ScriptEditor: View {
+    @ObservedObject var model: AppModel
+    @State var text: String
+    @Environment(\.dismiss) private var dismiss
+
+    private var blockCount: Int { ScriptParser.blocks(from: text).count }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Modifier le texte").font(.title2)
+            TextEditor(text: $text)
+                .font(.title3)
+                .scrollContentBackground(.hidden)
+                .accessibilityLabel("Ton texte")
+                .panel()
+            Text("Une ligne vide sépare deux blocs. Tes prises suivent leur bloc ; aucune n'est effacée.")
+                .font(.callout).foregroundStyle(.secondary)
+            HStack {
+                Text("\(blockCount) bloc\(blockCount > 1 ? "s" : "")").foregroundStyle(.secondary)
+                Spacer()
+                Button("Annuler") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Enregistrer") { if model.editScript(text) { dismiss() } }
+                    .buttonStyle(.borderedProminent).keyboardShortcut("s").disabled(blockCount == 0)
+            }
+        }
+        .padding(20)
+        .frame(width: 640, height: 520)
+        .tint(.brand)
     }
 }
 
