@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 
@@ -18,6 +19,11 @@ class FakeTimeline:
     def GetStartFrame(self): return 90000
     def GetEndFrame(self): return 91500
     def GetMarkInOut(self): return self.marks
+
+    def SetMarkInOut(self, first, last, kind="all"):
+        kinds = ("video", "audio") if kind == "all" else (kind,)
+        self.marks = {**self.marks, **{k: {"in": first, "out": last} for k in kinds}}
+        return True
     def GetSetting(self, key): return self.settings[key]
 
 
@@ -41,6 +47,7 @@ class FakeProject:
 
     def LoadRenderPreset(self, name):
         self.calls.append(("LoadRenderPreset", name))
+        self.timeline.marks = {}  # comme Resolve 21.1
         return True
 
     def DeleteRenderPreset(self, name):
@@ -56,7 +63,11 @@ class FakeProject:
         return True
 
     def SetRenderSettings(self, settings):
-        self.settings = settings
+        if "MarkIn" in settings:
+            self.settings = settings
+            self.timeline.marks = {}  # comme Resolve 21.1
+        else:
+            self.calls.append(("SetRenderSettings", settings))
         return True
 
     def AddRenderJob(self):
@@ -80,6 +91,14 @@ class FakeResolve:
         self.project = project
 
     def GetProjectManager(self): return self
+
+    def ExportRenderPreset(self, name, path):
+        # Resolve crée un dossier à ce chemin et y range <nom>.xml
+        os.makedirs(path)
+        with open(os.path.join(path, name + ".xml"), "w") as f:
+            f.write("<P><RecordTargetDir>/Users/moi/Exports</RecordTargetDir></P>")
+        return True
+
     def GetCurrentProject(self): return self.project
     def GetCurrentPage(self): return "edit"
 
@@ -92,6 +111,7 @@ RESTORED = [
     ("LoadRenderPreset", "VO_TMP_RESTORE"),
     ("SetCurrentRenderFormatAndCodec", "mov", "ProRes422HQ"),
     ("SetCurrentRenderMode", 0),
+    ("SetRenderSettings", {"TargetDir": "/Users/moi/Exports"}),
     ("DeleteRenderPreset", "VO_TMP_RESTORE"),
     ("OpenPage", "edit"),
 ]
@@ -103,7 +123,7 @@ class InfoTests(unittest.TestCase):
 
     def test_range_uses_in_out_relative_to_start(self):
         i = self.info({"video": {"in": 240, "out": 480}})
-        self.assertEqual((i["rangeStart"], i["rangeEnd"]), (90240, 90480))
+        self.assertEqual((i["rangeStart"], i["rangeEnd"]), (90240, 90481))
 
     def test_range_defaults_to_whole_timeline(self):
         i = self.info()
@@ -133,7 +153,7 @@ class ExportTests(unittest.TestCase):
     def test_export_restores_render_state_on_success(self):
         project = FakeProject(FakeTimeline())
         result = self.export(project)
-        self.assertEqual(project.calls[-5:], RESTORED)
+        self.assertEqual(project.calls[-6:], RESTORED)
         self.assertTrue(result["previewPath"].endswith(".mp4"))
         self.assertEqual(self.progress[-1], 100)
 
@@ -143,7 +163,22 @@ class ExportTests(unittest.TestCase):
             self.export(project)
         self.assertEqual(caught.exception.code, "render_failed")
         self.assertIn("disque plein", caught.exception.detail)
-        self.assertEqual(project.calls[-5:], RESTORED)
+        self.assertEqual(project.calls[-6:], RESTORED)
+
+    def test_export_restores_in_out_marks(self):
+        marks = {"video": {"in": 240, "out": 480}, "audio": {"in": 250, "out": 490}}
+        for status in ("Complete", "Failed"):
+            timeline = FakeTimeline(marks)
+            try:
+                self.export(FakeProject(timeline, status=status))
+            except bridge.BridgeError:
+                pass
+            self.assertEqual(timeline.marks, marks)
+
+    def test_export_leaves_no_marks_when_there_were_none(self):
+        timeline = FakeTimeline()
+        self.export(FakeProject(timeline))
+        self.assertEqual(timeline.marks, {})
 
     def test_export_deletes_only_its_own_job(self):
         project = FakeProject(FakeTimeline())

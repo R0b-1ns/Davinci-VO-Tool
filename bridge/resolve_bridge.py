@@ -6,7 +6,9 @@ Répond une ligne JSON par message : {"progress": n}, {"ok": ...} ou {"error": c
 import json
 import os
 import sys
+import tempfile
 import time
+import xml.etree.ElementTree as ElementTree
 
 RESTORE_PRESET = "VO_TMP_RESTORE"
 PREVIEW_LONG_SIDE = 1280
@@ -42,8 +44,9 @@ def info(resolve):
         "fps": str(timeline.GetSetting("timelineFrameRate")),
         "startFrame": start,
         "endFrame": end,
+        # Fin exclue, comme GetEndFrame ; le point Out de Resolve est inclus.
         "rangeStart": start + marks["in"] if "in" in marks else start,
-        "rangeEnd": start + marks["out"] if "out" in marks else end,
+        "rangeEnd": start + marks["out"] + 1 if "out" in marks else end,
     }
 
 
@@ -54,23 +57,46 @@ def preview_size(timeline):
     return tuple(max(2, round(side * scale / 2) * 2) for side in (width, height))
 
 
+def saved_target_dir(resolve):
+    """Dossier d'export de l'utilisateur : un préréglage le contient, mais Resolve ne le recharge pas."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "preset")
+        resolve.ExportRenderPreset(RESTORE_PRESET, path)
+        try:
+            root = ElementTree.parse(os.path.join(path, RESTORE_PRESET + ".xml"))
+        except (OSError, ElementTree.ParseError):
+            raise BridgeError("render_failed", "Impossible de relire tes réglages d'export.")
+        return root.findtext(".//RecordTargetDir") or ""
+
+
+def restore_marks(timeline, marks):
+    """Régler une plage d'export ou recharger un préréglage efface les points In/Out."""
+    last = timeline.GetEndFrame() - timeline.GetStartFrame() - 1
+    for kind in ("video", "audio"):
+        saved = marks.get(kind) or {}
+        if saved:
+            timeline.SetMarkInOut(saved.get("in", 0), saved.get("out", last), kind)
+
+
 def export(resolve, target_dir, emit, poll=0.5):
     project, timeline = current(resolve)
     details = info(resolve)
     page = resolve.GetCurrentPage()
+    marks = timeline.GetMarkInOut() or {}
     codec = project.GetCurrentRenderFormatAndCodec()
     mode = project.GetCurrentRenderMode()
     if not project.SaveAsNewRenderPreset(RESTORE_PRESET):
         raise BridgeError("render_failed", "Impossible de sauvegarder tes réglages d'export.")
 
-    job = None
+    job, target = None, ""
     try:
+        target = saved_target_dir(resolve)
         name = f"apercu-{time.strftime('%Y%m%d-%H%M%S')}"
         width, height = preview_size(timeline)
         settings = {
             "SelectAllFrames": False,
             "MarkIn": details["rangeStart"],
-            "MarkOut": details["rangeEnd"],
+            "MarkOut": details["rangeEnd"] - 1,
             "TargetDir": target_dir,
             "CustomName": name,
             "ExportVideo": True,
@@ -104,8 +130,11 @@ def export(resolve, target_dir, emit, poll=0.5):
         project.LoadRenderPreset(RESTORE_PRESET)
         project.SetCurrentRenderFormatAndCodec(codec["format"], codec["codec"])
         project.SetCurrentRenderMode(mode)
+        if target:
+            project.SetRenderSettings({"TargetDir": target})
         project.DeleteRenderPreset(RESTORE_PRESET)
         resolve.OpenPage(page)
+        restore_marks(timeline, marks)
 
 
 def send(message):
